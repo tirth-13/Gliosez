@@ -1,145 +1,875 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../../core/models/milestone.dart';
+import '../../../core/models/project.dart';
+import '../../../core/models/project_task.dart';
+import '../providers/project_controller.dart';
 import '../widgets/dashboard_stat_card.dart';
+import '../widgets/task_editor_dialog.dart';
+import '../widgets/milestone_editor_dialog.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Gliosez',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.account_circle_outlined),
-            tooltip: 'Profile',
+    return Consumer<ProjectController>(
+      builder: (context, controller, child) {
+        if (controller.isLoading) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final project = controller.project;
+
+        if (project == null) {
+          return Scaffold(
+            body: Center(
+              child: Text(controller.error ?? 'Unable to load project.'),
+            ),
+          );
+        }
+
+        return _Workspace(
+          project: project,
+          controller: controller,
+          error: controller.error,
+        );
+      },
+    );
+  }
+}
+
+class _Workspace extends StatefulWidget {
+  final Project project;
+  final ProjectController controller;
+  final String? error;
+
+  const _Workspace({
+    required this.project,
+    required this.controller,
+    required this.error,
+  });
+
+  @override
+  State<_Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<_Workspace> {
+  int _selectedIndex = 0;
+
+  static const _titles = ['Overview', 'Milestones', 'Tasks'];
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 900;
+
+        return Scaffold(
+          backgroundColor: const Color(0xFFF5F6FA),
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            surfaceTintColor: Colors.white,
+            title: Row(
+              children: [
+                if (!isDesktop) ...[
+                  const Icon(
+                    Icons.dashboard_customize,
+                    color: Color(0xFF536DFE),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Text(
+                  _titles[_selectedIndex],
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF20243A),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh project',
+                onPressed: widget.controller.loadProject,
+                icon: const Icon(Icons.refresh),
+              ),
+              const SizedBox(width: 12),
+            ],
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          body: Row(
             children: [
-              Text(
-                'Development overview',
-                style: Theme.of(context).textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Your workspace for building, learning and tracking progress.',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: Colors.grey.shade700),
-              ),
-              const SizedBox(height: 28),
+              if (isDesktop)
+                _DesktopSidebar(
+                  selectedIndex: _selectedIndex,
+                  onSelected: _selectPage,
+                  expanded: constraints.maxWidth >= 1150,
+                ),
+              Expanded(child: _buildContent(constraints.maxWidth)),
+            ],
+          ),
+          bottomNavigationBar: isDesktop
+              ? null
+              : NavigationBar(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: _selectPage,
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.dashboard_outlined),
+                      selectedIcon: Icon(Icons.dashboard),
+                      label: 'Overview',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.flag_outlined),
+                      selectedIcon: Icon(Icons.flag),
+                      label: 'Milestones',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.checklist_outlined),
+                      selectedIcon: Icon(Icons.checklist),
+                      label: 'Tasks',
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
 
-              Text(
-                'Project overview',
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
+  void _selectPage(int index) {
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
 
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 1.35,
-                children: const [
-                  DashboardStatCard(
-                    title: 'Current focus',
-                    value: 'Architecture',
-                    icon: Icons.account_tree_outlined,
-                    accentColor: Color(0xFF536DFE),
-                  ),
-                  DashboardStatCard(
-                    title: 'Target platform',
-                    value: 'Android',
-                    icon: Icons.phone_android,
-                    accentColor: Color(0xFF16A085),
-                  ),
-                  DashboardStatCard(
-                    title: 'Language',
-                    value: 'Dart',
-                    icon: Icons.code,
-                    accentColor: Color(0xFFE67E22),
-                  ),
-                  DashboardStatCard(
-                    title: 'Framework',
-                    value: 'Flutter',
-                    icon: Icons.widgets_outlined,
-                    accentColor: Color(0xFF8E44AD),
+  Widget _buildContent(double screenWidth) {
+    final contentWidth = screenWidth >= 1500 ? 1250.0 : double.infinity;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: SizedBox(
+        width: contentWidth,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(screenWidth >= 900 ? 32 : 20),
+          child: switch (_selectedIndex) {
+            0 => _OverviewPage(
+              project: widget.project,
+              controller: widget.controller,
+              error: widget.error,
+              availableWidth: screenWidth,
+            ),
+            1 => _MilestonesPage(
+              project: widget.project,
+              controller: widget.controller,
+            ),
+            2 => _TasksPage(
+              project: widget.project,
+              controller: widget.controller,
+            ),
+            _ => const SizedBox.shrink(),
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final bool expanded;
+
+  const _DesktopSidebar({
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.expanded,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: expanded ? 250 : 88,
+      color: Colors.white,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
+            child: Row(
+              mainAxisAlignment: expanded
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.dashboard_customize,
+                  color: Color(0xFF536DFE),
+                  size: 30,
+                ),
+                if (expanded) ...[
+                  const SizedBox(width: 12),
+                  const Text(
+                    'GLIOSEZ',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 19,
+                      letterSpacing: 1.2,
+                    ),
                   ),
                 ],
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          if (expanded)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 28, 16, 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'WORKSPACE',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey,
+                  ),
+                ),
               ),
-
-              const SizedBox(height: 28),
-
-              Text(
-                'Current milestone',
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+          Expanded(
+            child: NavigationRail(
+              extended: expanded,
+              minWidth: 88,
+              minExtendedWidth: 250,
+              backgroundColor: Colors.white,
+              selectedIndex: selectedIndex,
+              onDestinationSelected: onSelected,
+              labelType: expanded
+                  ? NavigationRailLabelType.none
+                  : NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  selectedIcon: Icon(Icons.dashboard),
+                  label: Text('Overview'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.flag_outlined),
+                  selectedIcon: Icon(Icons.flag),
+                  label: Text('Milestones'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.checklist_outlined),
+                  selectedIcon: Icon(Icons.checklist),
+                  label: Text('Tasks'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: expanded
+                ? const Row(
                     children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.rocket_launch_outlined,
-                            color: Color(0xFF536DFE),
+                      Icon(Icons.code, color: Colors.grey),
+                      SizedBox(width: 12),
+                      Text(
+                        'Flutter • Android',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ],
+                  )
+                : const Icon(Icons.code, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OverviewPage extends StatelessWidget {
+  final Project project;
+  final ProjectController controller;
+  final String? error;
+  final double availableWidth;
+
+  const _OverviewPage({
+    required this.project,
+    required this.controller,
+    required this.error,
+    required this.availableWidth,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = availableWidth >= 1250
+        ? 4
+        : availableWidth >= 650
+        ? 2
+        : 1;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _PageHeading(
+          title: 'Development overview',
+          subtitle:
+              'Your workspace for building, learning and tracking progress.',
+        ),
+        const SizedBox(height: 28),
+        _ProjectProgressCard(project: project),
+        const SizedBox(height: 30),
+        const _SectionHeading(title: 'Project statistics'),
+        const SizedBox(height: 14),
+        GridView.count(
+          crossAxisCount: columns,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          childAspectRatio: columns == 1 ? 3.0 : 1.65,
+          children: [
+            DashboardStatCard(
+              title: 'Completed tasks',
+              value: '${project.completedTasks}',
+              icon: Icons.task_alt,
+              accentColor: const Color(0xFF16A085),
+            ),
+            DashboardStatCard(
+              title: 'Total tasks',
+              value: '${project.totalTasks}',
+              icon: Icons.checklist,
+              accentColor: const Color(0xFF536DFE),
+            ),
+            DashboardStatCard(
+              title: 'Milestones',
+              value: '${project.milestones.length}',
+              icon: Icons.flag_outlined,
+              accentColor: const Color(0xFFE67E22),
+            ),
+            DashboardStatCard(
+              title: 'Overall progress',
+              value: '${(project.progress * 100).round()}%',
+              icon: Icons.trending_up,
+              accentColor: const Color(0xFF8E44AD),
+            ),
+          ],
+        ),
+        const SizedBox(height: 30),
+        const _SectionHeading(title: 'Development milestones'),
+        const SizedBox(height: 14),
+        ...project.milestones.map(
+          (milestone) =>
+              _MilestoneCard(milestone: milestone, controller: controller),
+        ),
+        if (error != null) _ErrorMessage(message: error!),
+        const SizedBox(height: 30),
+        const Center(child: Text('Build. Learn. Evolve.')),
+      ],
+    );
+  }
+}
+
+class _MilestonesPage extends StatelessWidget {
+  final Project project;
+  final ProjectController controller;
+
+  const _MilestonesPage({required this.project, required this.controller});
+
+  Future<void> _createMilestone(BuildContext context) async {
+    final milestone = await showDialog<Milestone>(
+      context: context,
+      builder: (_) => const MilestoneEditorDialog(),
+    );
+
+    if (milestone == null) return;
+
+    await controller.addMilestone(milestone);
+  }
+
+  Future<void> _editMilestone(BuildContext context, Milestone milestone) async {
+    final updated = await showDialog<Milestone>(
+      context: context,
+      builder: (_) => MilestoneEditorDialog(milestone: milestone),
+    );
+
+    if (updated == null) return;
+
+    await controller.updateMilestone(updated);
+  }
+
+  Future<void> _deleteMilestone(
+    BuildContext context,
+    Milestone milestone,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete milestone?'),
+        content: Text('Delete "${milestone.title}" and all its tasks?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await controller.deleteMilestone(milestone.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: _PageHeading(
+                title: 'Milestones',
+                subtitle: 'Organize your project into manageable stages.',
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: () => _createMilestone(context),
+              icon: const Icon(Icons.add),
+              label: const Text('New milestone'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        if (project.milestones.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(
+                child: Text('No milestones yet. Create your first milestone.'),
+              ),
+            ),
+          ),
+        ...project.milestones.map((milestone) {
+          final completed = milestone.tasks
+              .where((task) => task.status == TaskStatus.completed)
+              .length;
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          milestone.title,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      PopupMenuButton<String>(
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            _editMilestone(context, milestone);
+                          } else if (action == 'delete') {
+                            _deleteMilestone(context, milestone);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit milestone'),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Application foundation',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.bold),
-                            ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete milestone'),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(milestone.description),
+                  const SizedBox(height: 20),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
                       Text(
-                        'Establish the project structure, application '
-                        'architecture, reusable components and development '
-                        'environment.',
-                        style: Theme.of(context).textTheme.bodyMedium,
+                        '$completed / ${milestone.tasks.length} tasks completed',
+                      ),
+                      Text('${(milestone.progress * 100).round()}%'),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(
+                    value: milestone.progress,
+                    minHeight: 8,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _TasksPage extends StatelessWidget {
+  final Project project;
+  final ProjectController controller;
+
+  const _TasksPage({required this.project, required this.controller});
+
+  Future<void> _createTask(BuildContext context, String milestoneId) async {
+    final task = await showDialog<ProjectTask>(
+      context: context,
+      builder: (_) => const TaskEditorDialog(),
+    );
+
+    if (task == null) return;
+
+    await controller.addTask(milestoneId: milestoneId, task: task);
+  }
+
+  Future<void> _editTask(
+    BuildContext context,
+    String milestoneId,
+    ProjectTask task,
+  ) async {
+    final updatedTask = await showDialog<ProjectTask>(
+      context: context,
+      builder: (_) => TaskEditorDialog(task: task),
+    );
+
+    if (updatedTask == null) return;
+
+    await controller.updateTask(
+      milestoneId: milestoneId,
+      updatedTask: updatedTask,
+    );
+  }
+
+  Future<void> _deleteTask(
+    BuildContext context,
+    String milestoneId,
+    ProjectTask task,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete task?'),
+        content: Text('Delete "${task.title}"? This cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await controller.deleteTask(milestoneId: milestoneId, taskId: task.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _PageHeading(
+          title: 'All tasks',
+          subtitle: 'Create, edit and manage your development tasks.',
+        ),
+        const SizedBox(height: 24),
+        ...project.milestones.map((milestone) {
+          final completed = milestone.tasks
+              .where((task) => task.status == TaskStatus.completed)
+              .length;
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 20),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              milestone.title,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '$completed of ${milestone.tasks.length} tasks completed',
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _createTask(context, milestone.id),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add task'),
                       ),
                     ],
                   ),
-                ),
+                  const Divider(height: 28),
+                  if (milestone.tasks.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text('No tasks yet. Add your first task.'),
+                    ),
+                  ...milestone.tasks.map((task) {
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Checkbox(
+                        value: task.status == TaskStatus.completed,
+                        onChanged: (value) {
+                          if (value == null) return;
+
+                          controller.updateTask(
+                            milestoneId: milestone.id,
+                            updatedTask: task.copyWith(
+                              status: value
+                                  ? TaskStatus.completed
+                                  : TaskStatus.pending,
+                            ),
+                          );
+                        },
+                      ),
+                      title: Text(
+                        task.title,
+                        style: TextStyle(
+                          decoration: task.status == TaskStatus.completed
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${task.description}\n${task.status.name}',
+                      ),
+                      isThreeLine: true,
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            _editTask(context, milestone.id, task);
+                          } else if (action == 'delete') {
+                            _deleteTask(context, milestone.id, task);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('Edit')),
+                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
               ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
 
-              const SizedBox(height: 32),
+class _MilestoneCard extends StatelessWidget {
+  final Milestone milestone;
+  final ProjectController controller;
 
-              Center(
-                child: Text(
-                  'Build. Learn. Evolve.',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.grey.shade600,
-                    fontWeight: FontWeight.w500,
-                  ),
+  const _MilestoneCard({required this.milestone, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final completed = milestone.tasks
+        .where((task) => task.status == TaskStatus.completed)
+        .length;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              milestone.title,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(milestone.description),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('$completed / ${milestone.tasks.length} tasks'),
+                Text('${(milestone.progress * 100).round()}%'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: milestone.progress,
+              minHeight: 7,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            if (milestone.tasks.isNotEmpty) ...[
+              const Divider(height: 28),
+              ...milestone.tasks.map(
+                (task) => CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: task.status == TaskStatus.completed,
+                  onChanged: (value) {
+                    if (value == null) return;
+
+                    controller.setTaskCompleted(
+                      milestoneId: milestone.id,
+                      taskId: task.id,
+                      completed: value,
+                    );
+                  },
+                  title: Text(task.title),
+                  subtitle: Text(task.description),
                 ),
               ),
             ],
-          ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _ProjectProgressCard extends StatelessWidget {
+  final Project project;
+
+  const _ProjectProgressCard({required this.project});
+
+  @override
+  Widget build(BuildContext context) {
+    final percentage = (project.progress * 100).round();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              project.name,
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(project.description),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Overall completion'),
+                Text(
+                  '$percentage%',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: project.progress,
+              minHeight: 10,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '${project.completedTasks} of ${project.totalTasks} tasks completed',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PageHeading extends StatelessWidget {
+  final String title;
+  final String subtitle;
+
+  const _PageHeading({required this.title, required this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: Theme.of(context).textTheme.headlineMedium
+              ?.copyWith(fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          subtitle,
+          style: Theme.of(context).textTheme.bodyLarge
+              ?.copyWith(color: Colors.grey.shade700),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  final String title;
+
+  const _SectionHeading({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      title,
+      style: Theme.of(context).textTheme.titleLarge
+          ?.copyWith(fontWeight: FontWeight.bold),
+    );
+  }
+}
+
+class _ErrorMessage extends StatelessWidget {
+  final String message;
+
+  const _ErrorMessage({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Text(
+        message,
+        style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
     );
   }
