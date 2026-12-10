@@ -8,25 +8,67 @@ import '../models/project_task.dart';
 
 class ProjectRepository {
   static const String _storageKey = 'gliosez_project';
+  static const String _legacyStorageKey = 'gliosez_project';
 
-  Future<Project> loadProject() async {
+  Future<List<Project>> loadProjects() async {
     final preferences = await SharedPreferences.getInstance();
-    final savedData = preferences.getString(_storageKey);
 
-    if (savedData != null) {
-      final json = jsonDecode(savedData) as Map<String, dynamic>;
-      return Project.fromJson(json);
+    final savedProjects = preferences.getString(_storageKey);
+
+    if (savedProjects != null) {
+      final decoded = jsonDecode(savedProjects);
+
+      // Current format: a list of projects.
+      if (decoded is List) {
+        return decoded.map((item) {
+          return Project.fromJson(Map<String, dynamic>.from(item as Map));
+        }).toList();
+      }
+
+      // Compatibility: a single project was saved as an object.
+      if (decoded is Map) {
+        final project = Project.fromJson(Map<String, dynamic>.from(decoded));
+
+        await saveProjects([project]);
+        return [project];
+      }
+
+      throw const FormatException(
+        'Saved project data has an unsupported format.',
+      );
     }
 
-    final project = _createInitialProject();
-    await saveProject(project);
-    return project;
+    // Previous format: one project under the legacy storage key.
+    final legacyData = preferences.getString(_legacyStorageKey);
+
+    if (legacyData != null) {
+      final decoded = jsonDecode(legacyData);
+
+      if (decoded is! Map) {
+        throw const FormatException('Legacy project data is invalid.');
+      }
+
+      final project = Project.fromJson(Map<String, dynamic>.from(decoded));
+
+      await saveProjects([project]);
+      return [project];
+    }
+
+    // First installation.
+    final initialProject = _createInitialProject();
+
+    await saveProjects([initialProject]);
+
+    return [initialProject];
   }
 
-  Future<void> saveProject(Project project) async {
+  Future<void> saveProjects(List<Project> projects) async {
     final preferences = await SharedPreferences.getInstance();
 
-    await preferences.setString(_storageKey, jsonEncode(project.toJson()));
+    await preferences.setString(
+      _storageKey,
+      jsonEncode(projects.map((project) => project.toJson()).toList()),
+    );
   }
 
   Project _createInitialProject() {

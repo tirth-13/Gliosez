@@ -10,7 +10,8 @@ import '../../../core/repositories/project_repository.dart';
 class ProjectController extends ChangeNotifier {
   final ProjectRepository _repository;
 
-  Project? _project;
+  List<Project> _projects = [];
+  String? _selectedProjectId;
   bool _isLoading = true;
   String? _error;
 
@@ -18,17 +19,33 @@ class ProjectController extends ChangeNotifier {
     unawaited(loadProject());
   }
 
-  Project? get project => _project;
+  List<Project> get projects => List.unmodifiable(_projects);
+
+  String? get selectedProjectId => _selectedProjectId;
+
+  Project? get project {
+    for (final item in _projects) {
+      if (item.id == _selectedProjectId) return item;
+    }
+    return null;
+  }
+
   bool get isLoading => _isLoading;
   String? get error => _error;
 
   Future<void> loadProject() async {
     _isLoading = true;
-    _error = null;
     notifyListeners();
 
     try {
-      _project = await _repository.loadProject();
+      _projects = await _repository.loadProjects();
+
+      if (_projects.isNotEmpty &&
+          !_projects.any((item) => item.id == _selectedProjectId)) {
+        _selectedProjectId = _projects.first.id;
+      }
+
+      _error = null;
     } catch (exception) {
       _error = exception.toString();
     } finally {
@@ -37,46 +54,83 @@ class ProjectController extends ChangeNotifier {
     }
   }
 
-  Future<void> setTaskCompleted({
-    required String milestoneId,
-    required String taskId,
-    required bool completed,
-  }) async {
-    final currentProject = _project;
-    if (currentProject == null) return;
+  Future<void> selectProject(String projectId) async {
+    if (!_projects.any((item) => item.id == projectId)) return;
 
-    final updatedMilestones = currentProject.milestones.map((milestone) {
-      if (milestone.id != milestoneId) return milestone;
+    _selectedProjectId = projectId;
+    notifyListeners();
+  }
 
-      final updatedTasks = milestone.tasks.map((task) {
-        if (task.id != taskId) return task;
+  Future<void> addProject(Project newProject) async {
+    if (_projects.any((item) => item.id == newProject.id)) {
+      throw ArgumentError('A project with this ID already exists.');
+    }
 
-        return task.copyWith(
-          status: completed ? TaskStatus.completed : TaskStatus.pending,
-        );
-      }).toList();
-
-      return milestone.copyWith(tasks: updatedTasks);
-    }).toList();
-
-    _project = currentProject.copyWith(milestones: updatedMilestones);
+    _projects = [..._projects, newProject];
+    _selectedProjectId = newProject.id;
 
     notifyListeners();
+    await _saveProjects();
+  }
 
-    try {
-      await _repository.saveProject(_project!);
-      _error = null;
-    } catch (exception) {
-      _error = 'Could not save project: $exception';
-      notifyListeners();
+  Future<void> updateProject(Project updatedProject) async {
+    _projects = _projects.map((item) {
+      return item.id == updatedProject.id ? updatedProject : item;
+    }).toList();
+
+    notifyListeners();
+    await _saveProjects();
+  }
+
+  Future<void> deleteProject(String projectId) async {
+    _projects = _projects.where((item) => item.id != projectId).toList();
+
+    if (_selectedProjectId == projectId) {
+      _selectedProjectId = _projects.isEmpty ? null : _projects.first.id;
     }
+
+    notifyListeners();
+    await _saveProjects();
+  }
+
+  Future<void> addMilestone(Milestone milestone) async {
+    final current = project;
+    if (current == null) return;
+
+    final updated = current.copyWith(
+      milestones: [...current.milestones, milestone],
+    );
+
+    await updateProject(updated);
+  }
+
+  Future<void> updateMilestone(Milestone updatedMilestone) async {
+    final current = project;
+    if (current == null) return;
+
+    final milestones = current.milestones.map((milestone) {
+      return milestone.id == updatedMilestone.id ? updatedMilestone : milestone;
+    }).toList();
+
+    await updateProject(current.copyWith(milestones: milestones));
+  }
+
+  Future<void> deleteMilestone(String milestoneId) async {
+    final current = project;
+    if (current == null) return;
+
+    final milestones = current.milestones
+        .where((milestone) => milestone.id != milestoneId)
+        .toList();
+
+    await updateProject(current.copyWith(milestones: milestones));
   }
 
   Future<void> addTask({
     required String milestoneId,
     required ProjectTask task,
   }) async {
-    final current = _project;
+    final current = project;
     if (current == null) return;
 
     final milestones = current.milestones.map((milestone) {
@@ -85,16 +139,14 @@ class ProjectController extends ChangeNotifier {
       return milestone.copyWith(tasks: [...milestone.tasks, task]);
     }).toList();
 
-    _project = current.copyWith(milestones: milestones);
-    notifyListeners();
-    await _saveCurrentProject();
+    await updateProject(current.copyWith(milestones: milestones));
   }
 
   Future<void> updateTask({
     required String milestoneId,
     required ProjectTask updatedTask,
   }) async {
-    final current = _project;
+    final current = project;
     if (current == null) return;
 
     final milestones = current.milestones.map((milestone) {
@@ -107,16 +159,14 @@ class ProjectController extends ChangeNotifier {
       );
     }).toList();
 
-    _project = current.copyWith(milestones: milestones);
-    notifyListeners();
-    await _saveCurrentProject();
+    await updateProject(current.copyWith(milestones: milestones));
   }
 
   Future<void> deleteTask({
     required String milestoneId,
     required String taskId,
   }) async {
-    final current = _project;
+    final current = project;
     if (current == null) return;
 
     final milestones = current.milestones.map((milestone) {
@@ -127,61 +177,41 @@ class ProjectController extends ChangeNotifier {
       );
     }).toList();
 
-    _project = current.copyWith(milestones: milestones);
-    notifyListeners();
-    await _saveCurrentProject();
+    await updateProject(current.copyWith(milestones: milestones));
   }
 
-  Future<void> _saveCurrentProject() async {
-    try {
-      await _repository.saveProject(_project!);
-      _error = null;
-    } catch (exception) {
-      _error = 'Could not save project: $exception';
-      notifyListeners();
-    }
-  }
-
-  Future<void> addMilestone(Milestone milestone) async {
-    final current = _project;
-    if (current == null) return;
-
-    _project = current.copyWith(
-      milestones: [...current.milestones, milestone],
-    );
-
-    notifyListeners();
-    await _saveCurrentProject();
-  }
-
-  Future<void> updateMilestone(Milestone updatedMilestone) async {
-    final current = _project;
+  Future<void> setTaskCompleted({
+    required String milestoneId,
+    required String taskId,
+    required bool completed,
+  }) async {
+    final current = project;
     if (current == null) return;
 
     final milestones = current.milestones.map((milestone) {
-      return milestone.id == updatedMilestone.id
-          ? updatedMilestone
-          : milestone;
+      if (milestone.id != milestoneId) return milestone;
+
+      final tasks = milestone.tasks.map((task) {
+        if (task.id != taskId) return task;
+
+        return task.copyWith(
+          status: completed ? TaskStatus.completed : TaskStatus.pending,
+        );
+      }).toList();
+
+      return milestone.copyWith(tasks: tasks);
     }).toList();
 
-    _project = current.copyWith(milestones: milestones);
-
-    notifyListeners();
-    await _saveCurrentProject();
+    await updateProject(current.copyWith(milestones: milestones));
   }
 
-  Future<void> deleteMilestone(String milestoneId) async {
-    final current = _project;
-    if (current == null) return;
-
-    _project = current.copyWith(
-      milestones: current.milestones
-          .where((milestone) => milestone.id != milestoneId)
-          .toList(),
-    );
-
-    notifyListeners();
-    await _saveCurrentProject();
+  Future<void> _saveProjects() async {
+    try {
+      await _repository.saveProjects(_projects);
+      _error = null;
+    } catch (exception) {
+      _error = 'Could not save projects: $exception';
+      notifyListeners();
+    }
   }
-
 }

@@ -23,7 +23,6 @@ class Milestone {
     return completed / tasks.length;
   }
 
-  
   Milestone copyWith({
     String? title,
     String? description,
@@ -36,7 +35,6 @@ class Milestone {
       tasks: tasks ?? this.tasks,
     );
   }
-
 
   Map<String, dynamic> toJson() => {
     'id': id,

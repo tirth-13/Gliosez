@@ -28,11 +28,15 @@ class Project {
 
   double get progress => totalTasks == 0 ? 0 : completedTasks / totalTasks;
 
-  Project copyWith({List<Milestone>? milestones}) {
+  Project copyWith({
+    String? name,
+    String? description,
+    List<Milestone>? milestones,
+  }) {
     return Project(
       id: id,
-      name: name,
-      description: description,
+      name: name ?? this.name,
+      description: description ?? this.description,
       milestones: milestones ?? this.milestones,
     );
   }

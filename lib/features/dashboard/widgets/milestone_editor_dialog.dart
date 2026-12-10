@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/milestone.dart';
@@ -6,18 +5,13 @@ import '../../../core/models/milestone.dart';
 class MilestoneEditorDialog extends StatefulWidget {
   final Milestone? milestone;
 
-  const MilestoneEditorDialog({
-    super.key,
-    this.milestone,
-  });
+  const MilestoneEditorDialog({super.key, this.milestone});
 
   @override
-  State<MilestoneEditorDialog> createState() =>
-      _MilestoneEditorDialogState();
+  State<MilestoneEditorDialog> createState() => _MilestoneEditorDialogState();
 }
 
-class _MilestoneEditorDialogState
-    extends State<MilestoneEditorDialog> {
+class _MilestoneEditorDialogState extends State<MilestoneEditorDialog> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _titleController;
@@ -47,7 +41,8 @@ class _MilestoneEditorDialogState
     if (!_formKey.currentState!.validate()) return;
 
     final milestone = Milestone(
-      id: widget.milestone?.id ??
+      id:
+          widget.milestone?.id ??
           DateTime.now().microsecondsSinceEpoch.toString(),
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),

@@ -8,6 +8,7 @@ import '../providers/project_controller.dart';
 import '../widgets/dashboard_stat_card.dart';
 import '../widgets/task_editor_dialog.dart';
 import '../widgets/milestone_editor_dialog.dart';
+import '../widgets/project_editor_dialog.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -91,7 +92,88 @@ class _WorkspaceState extends State<_Workspace> {
                 ),
               ],
             ),
+
             actions: [
+              PopupMenuButton<String>(
+                tooltip: 'Switch or manage projects',
+                onSelected: (action) async {
+                  if (action == 'create') {
+                    final newProject = await showDialog<Project>(
+                      context: context,
+                      builder: (_) => const ProjectEditorDialog(),
+                    );
+
+                    if (newProject != null) {
+                      await widget.controller.addProject(newProject);
+                    }
+                  } else if (action == 'edit') {
+                    await _editCurrentProject();
+                  } else if (action == 'delete') {
+                    await _deleteCurrentProject();
+                  } else {
+                    await widget.controller.selectProject(action);
+                  }
+                },
+                itemBuilder: (context) => [
+                  ...widget.controller.projects.map(
+                    (project) => PopupMenuItem<String>(
+                      value: project.id,
+                      child: Row(
+                        children: [
+                          Icon(
+                            project.id == widget.controller.selectedProjectId
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(project.name)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'create',
+                    child: ListTile(
+                      leading: Icon(Icons.add),
+                      title: Text('New project'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: ListTile(
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Edit current project'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    enabled: widget.controller.projects.length > 1,
+                    child: ListTile(
+                      leading: Icon(Icons.delete_outline),
+                      title: Text('Delete current project'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.folder_open_outlined),
+                      const SizedBox(width: 8),
+                      Text(
+                        widget.project.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const Icon(Icons.arrow_drop_down),
+                    ],
+                  ),
+                ),
+              ),
               IconButton(
                 tooltip: 'Refresh project',
                 onPressed: widget.controller.loadProject,
@@ -174,6 +256,49 @@ class _WorkspaceState extends State<_Workspace> {
         ),
       ),
     );
+  }
+
+  Future<void> _editCurrentProject() async {
+    final current = widget.controller.project;
+    if (current == null) return;
+
+    final updated = await showDialog<Project>(
+      context: context,
+      builder: (_) => ProjectEditorDialog(project: current),
+    );
+
+    if (updated != null) {
+      await widget.controller.updateProject(updated);
+    }
+  }
+
+  Future<void> _deleteCurrentProject() async {
+    final current = widget.controller.project;
+    if (current == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete project?'),
+        content: Text(
+          'Delete "${current.name}" and all its milestones and tasks?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await widget.controller.deleteProject(current.id);
+    }
   }
 }
 
