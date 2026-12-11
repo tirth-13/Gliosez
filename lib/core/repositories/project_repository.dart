@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 
 import '../models/milestone.dart';
 import '../models/project.dart';
@@ -8,67 +10,156 @@ import '../models/project_task.dart';
 
 class ProjectRepository {
   static const String _storageKey = 'gliosez_project';
-  static const String _legacyStorageKey = 'gliosez_project';
+  static const String _migrationKey = 'gliosez_cloud_migration_completed';
+
+  final SupabaseClient _client = Supabase.instance.client;
+
+  // Load projects from Supabase.
+  // If the cloud is empty, migrate the existing local projects.
 
   Future<List<Project>> loadProjects() async {
-    final preferences = await SharedPreferences.getInstance();
+    // Retrieve projects and their nested milestones and tasks.
+    final cloudProjects = await _client.from('projects').select('''
+    id,
+    name,
+    description,
+    position,
+    milestones (
+      id,
+      title,
+      description,
+      position,
+      tasks (
+        id,
+        title,
+        description,
+        status,
+        position
+      )
+    )
+  ''');
 
-    final savedProjects = preferences.getString(_storageKey);
+    // Convert the database response into editable Dart maps.
+    final orderedProjects = cloudProjects.map((row) {
+      return Map<String, dynamic>.from(row);
+    }).toList();
 
-    if (savedProjects != null) {
-      final decoded = jsonDecode(savedProjects);
+    // Sort projects by their saved positions.
+    orderedProjects.sort((a, b) {
+      final aPosition = (a['position'] as num?)?.toInt() ?? 0;
+      final bPosition = (b['position'] as num?)?.toInt() ?? 0;
 
-      // Current format: a list of projects.
-      if (decoded is List) {
-        return decoded.map((item) {
-          return Project.fromJson(Map<String, dynamic>.from(item as Map));
+      return aPosition.compareTo(bPosition);
+    });
+
+    // Sort milestones and tasks inside every project.
+    for (final project in orderedProjects) {
+      final milestones = (project['milestones'] as List<dynamic>? ?? []).map((
+        item,
+      ) {
+        return Map<String, dynamic>.from(item as Map);
+      }).toList();
+
+      milestones.sort((a, b) {
+        final aPosition = (a['position'] as num?)?.toInt() ?? 0;
+        final bPosition = (b['position'] as num?)?.toInt() ?? 0;
+
+        return aPosition.compareTo(bPosition);
+      });
+
+      for (final milestone in milestones) {
+        final tasks = (milestone['tasks'] as List<dynamic>? ?? []).map((item) {
+          return Map<String, dynamic>.from(item as Map);
         }).toList();
+
+        tasks.sort((a, b) {
+          final aPosition = (a['position'] as num?)?.toInt() ?? 0;
+          final bPosition = (b['position'] as num?)?.toInt() ?? 0;
+
+          return aPosition.compareTo(bPosition);
+        });
+
+        milestone['tasks'] = tasks;
       }
 
-      // Compatibility: a single project was saved as an object.
-      if (decoded is Map) {
-        final project = Project.fromJson(Map<String, dynamic>.from(decoded));
-
-        await saveProjects([project]);
-        return [project];
-      }
-
-      throw const FormatException(
-        'Saved project data has an unsupported format.',
-      );
+      project['milestones'] = milestones;
     }
 
-    // Previous format: one project under the legacy storage key.
-    final legacyData = preferences.getString(_legacyStorageKey);
-
-    if (legacyData != null) {
-      final decoded = jsonDecode(legacyData);
-
-      if (decoded is! Map) {
-        throw const FormatException('Legacy project data is invalid.');
-      }
-
-      final project = Project.fromJson(Map<String, dynamic>.from(decoded));
-
-      await saveProjects([project]);
-      return [project];
-    }
-
-    // First installation.
-    final initialProject = _createInitialProject();
-
-    await saveProjects([initialProject]);
-
-    return [initialProject];
+    // Convert the sorted database data into application models.
+    return orderedProjects.map((row) {
+      return Project.fromJson(row);
+    }).toList();
   }
 
+  // Save the complete project hierarchy through our SQL function.
   Future<void> saveProjects(List<Project> projects) async {
+    final projectData = projects.map((project) {
+      return project.toJson();
+    }).toList();
+
+    await _client.rpc('save_projects', params: {'p_projects': projectData});
+  }
+
+  // Read existing local data for the one-time cloud migration.
+  Future<List<Project>> _loadLocalProjects() async {
     final preferences = await SharedPreferences.getInstance();
 
-    await preferences.setString(
-      _storageKey,
-      jsonEncode(projects.map((project) => project.toJson()).toList()),
+    final savedData = preferences.getString(_storageKey);
+
+    // First installation: create the initial Gliosez project.
+    if (savedData == null) {
+      return [_createInitialProject()];
+    }
+
+    final decoded = jsonDecode(savedData);
+
+    // Current format: a list of projects.
+    if (decoded is List) {
+      return decoded.map((item) {
+        return Project.fromJson(Map<String, dynamic>.from(item as Map));
+      }).toList();
+    }
+
+    // Older format: a single project object.
+    if (decoded is Map) {
+      return [Project.fromJson(Map<String, dynamic>.from(decoded))];
+    }
+
+    throw const FormatException(
+      'Saved project data has an unsupported format.',
     );
+  }
+
+  // Generate new UUIDs while preserving the nested relationships.
+  List<Project> _convertIdsToUuids(List<Project> projects) {
+    const uuid = Uuid();
+
+    return projects.map((project) {
+      final newMilestones = project.milestones.map((milestone) {
+        final newTasks = milestone.tasks.map((task) {
+          return ProjectTask(
+            id: uuid.v4(),
+            title: task.title,
+            description: task.description,
+            status: task.status,
+          );
+        }).toList();
+
+        return Milestone(
+          id: uuid.v4(),
+          title: milestone.title,
+          description: milestone.description,
+          tasks: newTasks,
+        );
+      }).toList();
+
+      return Project(
+        id: uuid.v4(),
+        name: project.name,
+        description: project.description,
+        milestones: newMilestones,
+      );
+    }).toList();
   }
 
   Project _createInitialProject() {

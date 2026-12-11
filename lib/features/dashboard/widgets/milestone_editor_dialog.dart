@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/milestone.dart';
 
+import 'package:uuid/uuid.dart';
+
 class MilestoneEditorDialog extends StatefulWidget {
   final Milestone? milestone;
 
@@ -41,9 +43,7 @@ class _MilestoneEditorDialogState extends State<MilestoneEditorDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     final milestone = Milestone(
-      id:
-          widget.milestone?.id ??
-          DateTime.now().microsecondsSinceEpoch.toString(),
+      id: widget.milestone?.id ?? Uuid().v4(),
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       tasks: widget.milestone?.tasks ?? const [],

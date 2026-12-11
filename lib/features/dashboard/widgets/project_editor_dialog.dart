@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/project.dart';
 
+import 'package:uuid/uuid.dart';
+
 class ProjectEditorDialog extends StatefulWidget {
   final Project? project;
 
@@ -39,9 +41,7 @@ class _ProjectEditorDialogState extends State<ProjectEditorDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     final project = Project(
-      id:
-          widget.project?.id ??
-          DateTime.now().microsecondsSinceEpoch.toString(),
+      id: widget.project?.id ?? Uuid().v4(),
       name: _nameController.text.trim(),
       description: _descriptionController.text.trim(),
       milestones: widget.project?.milestones ?? const [],

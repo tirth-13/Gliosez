@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/project_task.dart';
+import 'package:uuid/uuid.dart';
 
 class TaskEditorDialog extends StatefulWidget {
   final ProjectTask? task;
@@ -42,7 +43,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
     if (!_formKey.currentState!.validate()) return;
 
     final task = ProjectTask(
-      id: widget.task?.id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      id: widget.task?.id ?? Uuid().v4(),
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       status: _status,
