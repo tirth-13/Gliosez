@@ -10,6 +10,8 @@ import '../widgets/task_editor_dialog.dart';
 import '../widgets/milestone_editor_dialog.dart';
 import '../widgets/project_editor_dialog.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
@@ -180,6 +182,13 @@ class _WorkspaceState extends State<_Workspace> {
                 icon: const Icon(Icons.refresh),
               ),
               const SizedBox(width: 12),
+              IconButton(
+                onPressed: () async {
+                  await Supabase.instance.client.auth.signOut();
+                },
+                icon: const Icon(Icons.logout),
+                tooltip: 'Sign out',
+              ),
             ],
           ),
           body: Row(
