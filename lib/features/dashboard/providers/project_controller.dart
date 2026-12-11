@@ -61,9 +61,9 @@ class ProjectController extends ChangeNotifier {
     try {
       _projects = await _repository.loadProjects();
 
-      if (_projects.isNotEmpty &&
+      if (_selectedProjectId != null &&
           !_projects.any((item) => item.id == _selectedProjectId)) {
-        _selectedProjectId = _projects.first.id;
+        _selectedProjectId = null;
       }
 
       if (_repository.hasSyncConflict) {
@@ -95,6 +95,11 @@ class ProjectController extends ChangeNotifier {
     _notify();
   }
 
+  void showWorkspace() {
+    _selectedProjectId = null;
+    _notify();
+  }
+
   Future<void> addProject(Project newProject) async {
     if (_projects.any((item) => item.id == newProject.id)) {
       throw ArgumentError('A project with this ID already exists.');
@@ -120,7 +125,7 @@ class ProjectController extends ChangeNotifier {
     _projects = _projects.where((item) => item.id != projectId).toList();
 
     if (_selectedProjectId == projectId) {
-      _selectedProjectId = _projects.isEmpty ? null : _projects.first.id;
+      _selectedProjectId = null;
     }
 
     _notify();

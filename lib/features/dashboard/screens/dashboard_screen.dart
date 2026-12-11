@@ -12,6 +12,8 @@ import '../widgets/project_editor_dialog.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'project_portfolio_screen.dart';
+
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
@@ -28,11 +30,7 @@ class DashboardScreen extends StatelessWidget {
         final project = controller.project;
 
         if (project == null) {
-          return Scaffold(
-            body: Center(
-              child: Text(controller.error ?? 'Unable to load project.'),
-            ),
-          );
+          return ProjectPortfolioScreen(controller: controller);
         }
 
         return _Workspace(
@@ -96,6 +94,12 @@ class _WorkspaceState extends State<_Workspace> {
             ),
 
             actions: [
+              IconButton(
+                tooltip: 'All projects',
+                onPressed: widget.controller.showWorkspace,
+                icon: const Icon(Icons.grid_view_rounded),
+              ),
+
               PopupMenuButton<String>(
                 tooltip: 'Switch or manage projects',
                 onSelected: (action) async {
