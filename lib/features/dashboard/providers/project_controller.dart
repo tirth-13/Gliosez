@@ -7,7 +7,7 @@ import '../../../core/models/project.dart';
 import '../../../core/models/project_task.dart';
 import '../../../core/repositories/project_repository.dart';
 
-enum SyncStatus { loading, saved, saving, failed }
+enum SyncStatus { loading, saved, saving, failed, conflict }
 
 class ProjectController extends ChangeNotifier {
   final ProjectRepository _repository;
@@ -20,7 +20,7 @@ class ProjectController extends ChangeNotifier {
 
   SyncStatus _syncStatus = SyncStatus.loading;
 
-  // Prevent simultaneous database writes.
+  // Serializes cloud writes to preserve revision order.
   Future<void> _saveQueue = Future.value();
 
   bool _disposed = false;
@@ -37,29 +37,25 @@ class ProjectController extends ChangeNotifier {
     for (final item in _projects) {
       if (item.id == _selectedProjectId) return item;
     }
-
     return null;
   }
 
   bool get isLoading => _isLoading;
-
   String? get error => _error;
-
   SyncStatus get syncStatus => _syncStatus;
-
   bool get isSaving => _syncStatus == SyncStatus.saving;
-
-  bool get hasSyncError => _syncStatus == SyncStatus.failed;
+  bool get hasSyncError =>
+      _syncStatus == SyncStatus.failed || _syncStatus == SyncStatus.conflict;
+  bool get hasSyncConflict => _syncStatus == SyncStatus.conflict;
 
   void _notify() {
-    if (!_disposed) {
-      notifyListeners();
-    }
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> loadProject() async {
     _isLoading = true;
     _syncStatus = SyncStatus.loading;
+    _error = null;
     _notify();
 
     try {
@@ -70,19 +66,22 @@ class ProjectController extends ChangeNotifier {
         _selectedProjectId = _projects.first.id;
       }
 
-      if (_repository.lastSyncError != null) {
+      if (_repository.hasSyncConflict) {
+        _syncStatus = SyncStatus.conflict;
         _error =
-            'Your local changes were recovered, but cloud synchronization failed: '
-            '${_repository.lastSyncError}';
-
+            'Your local changes conflict with a newer cloud version. '
+            'Your local recovery data has been preserved. '
+            'Resolve the conflict before saving again.';
+      } else if (_repository.lastSyncError != null) {
         _syncStatus = SyncStatus.failed;
+        _error = 'Cloud synchronization failed: ${_repository.lastSyncError}';
       } else {
-        _error = null;
         _syncStatus = SyncStatus.saved;
+        _error = null;
       }
     } catch (exception) {
-      _error = 'Could not load projects: $exception';
       _syncStatus = SyncStatus.failed;
+      _error = 'Could not load projects: $exception';
     } finally {
       _isLoading = false;
       _notify();
@@ -105,7 +104,6 @@ class ProjectController extends ChangeNotifier {
     _selectedProjectId = newProject.id;
 
     _notify();
-
     await _saveProjects();
   }
 
@@ -115,7 +113,6 @@ class ProjectController extends ChangeNotifier {
     }).toList();
 
     _notify();
-
     await _saveProjects();
   }
 
@@ -127,7 +124,6 @@ class ProjectController extends ChangeNotifier {
     }
 
     _notify();
-
     await _saveProjects();
   }
 
@@ -135,11 +131,9 @@ class ProjectController extends ChangeNotifier {
     final current = project;
     if (current == null) return;
 
-    final updated = current.copyWith(
-      milestones: [...current.milestones, milestone],
+    await updateProject(
+      current.copyWith(milestones: [...current.milestones, milestone]),
     );
-
-    await updateProject(updated);
   }
 
   Future<void> updateMilestone(Milestone updatedMilestone) async {
@@ -244,42 +238,70 @@ class ProjectController extends ChangeNotifier {
   }
 
   Future<void> _saveProjects() async {
-    // Capture the latest project state for this save operation.
+    // A revision conflict must not be retried as an ordinary network error.
+    if (_repository.hasSyncConflict) {
+      _syncStatus = SyncStatus.conflict;
+      _error =
+          'Cloud changes conflict with your local data. '
+          'Resolve the conflict before saving.';
+      _notify();
+      return;
+    }
+
     final snapshot = List<Project>.unmodifiable(_projects);
 
     _syncStatus = SyncStatus.saving;
     _error = null;
     _notify();
 
-    // Queue saves so database requests execute sequentially.
+    // Read the revision when this operation reaches the front of the queue.
+    // This ensures each successful save uses the revision returned by
+    // the preceding save.
     final operation = _saveQueue.then((_) async {
-      await _repository.saveProjects(snapshot);
+      await _repository.saveProjects(
+        snapshot,
+        expectedRevision: _repository.cloudRevision,
+      );
     });
 
-    // Keep the queue usable even if one save fails.
-    _saveQueue = operation.catchError((Object exception) {
-      // The original operation still reports its error below.
-    });
+    // A failed operation must not permanently break the queue.
+    _saveQueue = operation.catchError((Object exception) {});
 
     try {
       await operation;
 
-      // A successful older snapshot must not mark newer unsaved
-      // changes as saved.
+      // Do not mark the application saved if newer edits were made
+      // while this snapshot was being uploaded.
       if (listEquals(snapshot, _projects)) {
         _syncStatus = SyncStatus.saved;
         _error = null;
       }
     } catch (exception) {
-      _syncStatus = SyncStatus.failed;
-      _error = 'Could not save projects: $exception';
+      if (_repository.hasSyncConflict ||
+          exception.toString().contains('SYNC_CONFLICT')) {
+        _syncStatus = SyncStatus.conflict;
+        _error =
+            'Another cloud version has been saved. '
+            'Your local changes are preserved, but automatic saving '
+            'has stopped until the conflict is resolved.';
+      } else {
+        _syncStatus = SyncStatus.failed;
+        _error = 'Could not save projects: $exception';
+      }
     }
 
     _notify();
   }
 
-  // Retry synchronization using the latest application state.
+  // Retry is appropriate for temporary failures, not revision conflicts.
   Future<void> retrySync() async {
+    if (_repository.hasSyncConflict) {
+      _syncStatus = SyncStatus.conflict;
+      _error = 'Resolve the cloud conflict before retrying.';
+      _notify();
+      return;
+    }
+
     await _saveProjects();
   }
 
