@@ -7,13 +7,23 @@ import '../../../core/models/project.dart';
 import '../../../core/models/project_task.dart';
 import '../../../core/repositories/project_repository.dart';
 
+enum SyncStatus { loading, saved, saving, failed }
+
 class ProjectController extends ChangeNotifier {
   final ProjectRepository _repository;
 
   List<Project> _projects = [];
   String? _selectedProjectId;
+
   bool _isLoading = true;
   String? _error;
+
+  SyncStatus _syncStatus = SyncStatus.loading;
+
+  // Prevent simultaneous database writes.
+  Future<void> _saveQueue = Future.value();
+
+  bool _disposed = false;
 
   ProjectController(this._repository) {
     unawaited(loadProject());
@@ -27,15 +37,30 @@ class ProjectController extends ChangeNotifier {
     for (final item in _projects) {
       if (item.id == _selectedProjectId) return item;
     }
+
     return null;
   }
 
   bool get isLoading => _isLoading;
+
   String? get error => _error;
+
+  SyncStatus get syncStatus => _syncStatus;
+
+  bool get isSaving => _syncStatus == SyncStatus.saving;
+
+  bool get hasSyncError => _syncStatus == SyncStatus.failed;
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   Future<void> loadProject() async {
     _isLoading = true;
-    notifyListeners();
+    _syncStatus = SyncStatus.loading;
+    _notify();
 
     try {
       _projects = await _repository.loadProjects();
@@ -45,12 +70,22 @@ class ProjectController extends ChangeNotifier {
         _selectedProjectId = _projects.first.id;
       }
 
-      _error = null;
+      if (_repository.lastSyncError != null) {
+        _error =
+            'Your local changes were recovered, but cloud synchronization failed: '
+            '${_repository.lastSyncError}';
+
+        _syncStatus = SyncStatus.failed;
+      } else {
+        _error = null;
+        _syncStatus = SyncStatus.saved;
+      }
     } catch (exception) {
-      _error = exception.toString();
+      _error = 'Could not load projects: $exception';
+      _syncStatus = SyncStatus.failed;
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -58,7 +93,7 @@ class ProjectController extends ChangeNotifier {
     if (!_projects.any((item) => item.id == projectId)) return;
 
     _selectedProjectId = projectId;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> addProject(Project newProject) async {
@@ -69,7 +104,8 @@ class ProjectController extends ChangeNotifier {
     _projects = [..._projects, newProject];
     _selectedProjectId = newProject.id;
 
-    notifyListeners();
+    _notify();
+
     await _saveProjects();
   }
 
@@ -78,7 +114,8 @@ class ProjectController extends ChangeNotifier {
       return item.id == updatedProject.id ? updatedProject : item;
     }).toList();
 
-    notifyListeners();
+    _notify();
+
     await _saveProjects();
   }
 
@@ -89,7 +126,8 @@ class ProjectController extends ChangeNotifier {
       _selectedProjectId = _projects.isEmpty ? null : _projects.first.id;
     }
 
-    notifyListeners();
+    _notify();
+
     await _saveProjects();
   }
 
@@ -206,12 +244,48 @@ class ProjectController extends ChangeNotifier {
   }
 
   Future<void> _saveProjects() async {
+    // Capture the latest project state for this save operation.
+    final snapshot = List<Project>.unmodifiable(_projects);
+
+    _syncStatus = SyncStatus.saving;
+    _error = null;
+    _notify();
+
+    // Queue saves so database requests execute sequentially.
+    final operation = _saveQueue.then((_) async {
+      await _repository.saveProjects(snapshot);
+    });
+
+    // Keep the queue usable even if one save fails.
+    _saveQueue = operation.catchError((Object exception) {
+      // The original operation still reports its error below.
+    });
+
     try {
-      await _repository.saveProjects(_projects);
-      _error = null;
+      await operation;
+
+      // A successful older snapshot must not mark newer unsaved
+      // changes as saved.
+      if (listEquals(snapshot, _projects)) {
+        _syncStatus = SyncStatus.saved;
+        _error = null;
+      }
     } catch (exception) {
+      _syncStatus = SyncStatus.failed;
       _error = 'Could not save projects: $exception';
-      notifyListeners();
     }
+
+    _notify();
+  }
+
+  // Retry synchronization using the latest application state.
+  Future<void> retrySync() async {
+    await _saveProjects();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

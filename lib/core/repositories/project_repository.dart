@@ -11,48 +11,204 @@ import '../models/project_task.dart';
 class ProjectRepository {
   static const String _storageKey = 'gliosez_project';
   static const String _migrationKey = 'gliosez_cloud_migration_completed';
+  static const String _pendingSyncKey = 'gliosez_pending_cloud_sync';
 
   final SupabaseClient _client = Supabase.instance.client;
 
-  // Load projects from Supabase.
-  // If the cloud is empty, migrate the existing local projects.
+  int _cloudRevision = 0;
+  bool _hasSyncConflict = false;
+  String? _lastSyncError;
+
+  int get cloudRevision => _cloudRevision;
+  bool get hasSyncConflict => _hasSyncConflict;
+  String? get lastSyncError => _lastSyncError;
+
+  bool _isConflict(Object exception) {
+    if (exception is PostgrestException) {
+      return exception.code == '40001' ||
+          exception.message.contains('SYNC_CONFLICT');
+    }
+
+    return exception.toString().contains('SYNC_CONFLICT');
+  }
+
+  Future<void> _loadCloudRevision() async {
+    final state = await _client
+        .from('project_sync_state')
+        .select('revision')
+        .maybeSingle();
+
+    _cloudRevision = (state?['revision'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> _uploadProjects(
+    List<Project> projects,
+    int expectedRevision,
+  ) async {
+    final projectData = projects.map((project) {
+      return project.toJson();
+    }).toList();
+
+    final result = await _client.rpc(
+      'save_projects',
+      params: {
+        'p_projects': projectData,
+        'p_expected_revision': expectedRevision,
+      },
+    );
+
+    if (result is! num) {
+      throw const FormatException(
+        'The cloud save function returned an invalid revision.',
+      );
+    }
+
+    return result.toInt();
+  }
+
+  Future<void> saveProjects(
+    List<Project> projects, {
+    required int expectedRevision,
+  }) async {
+    if (_hasSyncConflict) {
+      throw Exception(
+        'A synchronization conflict needs to be resolved before saving.',
+      );
+    }
+
+    final preferences = await SharedPreferences.getInstance();
+
+    // Capture the complete project snapshot and its base revision.
+    final snapshot = projects.map((project) {
+      return project.toJson();
+    }).toList();
+
+    final pendingData = jsonEncode({
+      'expectedRevision': expectedRevision,
+      'projects': snapshot,
+    });
+
+    // Persist locally before attempting the cloud operation.
+    final stored = await preferences.setString(_pendingSyncKey, pendingData);
+
+    if (!stored) {
+      throw Exception(
+        'Could not save pending changes to local recovery storage.',
+      );
+    }
+
+    try {
+      final newRevision = await _uploadProjects(projects, expectedRevision);
+
+      _cloudRevision = newRevision;
+
+      await preferences.remove(_pendingSyncKey);
+
+      _lastSyncError = null;
+      _hasSyncConflict = false;
+    } catch (exception) {
+      _lastSyncError = exception.toString();
+      _hasSyncConflict = _isConflict(exception);
+      rethrow;
+    }
+  }
 
   Future<List<Project>> loadProjects() async {
-    // Retrieve projects and their nested milestones and tasks.
+    final preferences = await SharedPreferences.getInstance();
+
+    // A pending snapshot takes priority over older cloud data.
+    final pendingSnapshot = preferences.getString(_pendingSyncKey);
+
+    if (pendingSnapshot != null) {
+      final decoded = jsonDecode(pendingSnapshot);
+
+      // Current pending format contains both revision and projects.
+      if (decoded is Map) {
+        final pending = Map<String, dynamic>.from(decoded);
+
+        final expectedRevision = (pending['expectedRevision'] as num).toInt();
+
+        final projectData = pending['projects'] as List<dynamic>;
+
+        final recoveredProjects = projectData.map((item) {
+          return Project.fromJson(Map<String, dynamic>.from(item as Map));
+        }).toList();
+
+        try {
+          final newRevision = await _uploadProjects(
+            recoveredProjects,
+            expectedRevision,
+          );
+
+          _cloudRevision = newRevision;
+
+          await preferences.remove(_pendingSyncKey);
+
+          _lastSyncError = null;
+          _hasSyncConflict = false;
+        } catch (exception) {
+          _lastSyncError = exception.toString();
+          _hasSyncConflict = _isConflict(exception);
+        }
+
+        // Never replace a pending local snapshot with older cloud data.
+        return recoveredProjects;
+      }
+
+      // Older Milestone 20 snapshots did not record their base revision.
+      // They cannot safely be uploaded automatically.
+      if (decoded is List) {
+        _hasSyncConflict = true;
+        _lastSyncError =
+            'An older pending snapshot has no recorded cloud revision. '
+            'It needs conflict review before synchronization.';
+
+        return decoded.map((item) {
+          return Project.fromJson(Map<String, dynamic>.from(item as Map));
+        }).toList();
+      }
+
+      throw const FormatException(
+        'The pending project snapshot has an unsupported format.',
+      );
+    }
+
+    _lastSyncError = null;
+    _hasSyncConflict = false;
+
+    await _loadCloudRevision();
+
+    // No pending changes: load the authoritative cloud snapshot.
     final cloudProjects = await _client.from('projects').select('''
-    id,
-    name,
-    description,
-    position,
-    milestones (
       id,
-      title,
+      name,
       description,
       position,
-      tasks (
+      milestones (
         id,
         title,
         description,
-        status,
-        position
+        position,
+        tasks (
+          id,
+          title,
+          description,
+          status,
+          position
+        )
       )
-    )
-  ''');
+    ''');
 
-    // Convert the database response into editable Dart maps.
     final orderedProjects = cloudProjects.map((row) {
       return Map<String, dynamic>.from(row);
     }).toList();
 
-    // Sort projects by their saved positions.
     orderedProjects.sort((a, b) {
       final aPosition = (a['position'] as num?)?.toInt() ?? 0;
       final bPosition = (b['position'] as num?)?.toInt() ?? 0;
-
       return aPosition.compareTo(bPosition);
     });
 
-    // Sort milestones and tasks inside every project.
     for (final project in orderedProjects) {
       final milestones = (project['milestones'] as List<dynamic>? ?? []).map((
         item,
@@ -63,7 +219,6 @@ class ProjectRepository {
       milestones.sort((a, b) {
         final aPosition = (a['position'] as num?)?.toInt() ?? 0;
         final bPosition = (b['position'] as num?)?.toInt() ?? 0;
-
         return aPosition.compareTo(bPosition);
       });
 
@@ -75,7 +230,6 @@ class ProjectRepository {
         tasks.sort((a, b) {
           final aPosition = (a['position'] as num?)?.toInt() ?? 0;
           final bPosition = (b['position'] as num?)?.toInt() ?? 0;
-
           return aPosition.compareTo(bPosition);
         });
 
@@ -85,42 +239,70 @@ class ProjectRepository {
       project['milestones'] = milestones;
     }
 
-    // Convert the sorted database data into application models.
-    return orderedProjects.map((row) {
-      return Project.fromJson(row);
-    }).toList();
+    if (orderedProjects.isNotEmpty) {
+      // Existing cloud data is authoritative.
+      await preferences.setBool(_migrationKey, true);
+
+      return orderedProjects.map((row) {
+        return Project.fromJson(row);
+      }).toList();
+    }
+
+    // Cloud is empty. Perform the one-time legacy local migration.
+    final migrationCompleted = preferences.getBool(_migrationKey) ?? false;
+
+    if (migrationCompleted) {
+      return [];
+    }
+
+    final localProjects = _convertIdsToUuids(await _loadLocalProjects());
+
+    try {
+      final newRevision = await _uploadProjects(localProjects, _cloudRevision);
+
+      _cloudRevision = newRevision;
+
+      await preferences.setBool(_migrationKey, true);
+      _lastSyncError = null;
+      _hasSyncConflict = false;
+    } catch (exception) {
+      // Keep the converted projects visible. saveProjects/_uploadProjects
+      // are not used here because migration has its own recovery path.
+      _lastSyncError = exception.toString();
+      _hasSyncConflict = _isConflict(exception);
+
+      // Store the converted IDs and their base revision so the next
+      // launch can recover the exact same migration snapshot.
+      await preferences.setString(
+        _pendingSyncKey,
+        jsonEncode({
+          'expectedRevision': _cloudRevision,
+          'projects': localProjects.map((project) {
+            return project.toJson();
+          }).toList(),
+        }),
+      );
+    }
+
+    return localProjects;
   }
 
-  // Save the complete project hierarchy through our SQL function.
-  Future<void> saveProjects(List<Project> projects) async {
-    final projectData = projects.map((project) {
-      return project.toJson();
-    }).toList();
-
-    await _client.rpc('save_projects', params: {'p_projects': projectData});
-  }
-
-  // Read existing local data for the one-time cloud migration.
   Future<List<Project>> _loadLocalProjects() async {
     final preferences = await SharedPreferences.getInstance();
-
     final savedData = preferences.getString(_storageKey);
 
-    // First installation: create the initial Gliosez project.
     if (savedData == null) {
       return [_createInitialProject()];
     }
 
     final decoded = jsonDecode(savedData);
 
-    // Current format: a list of projects.
     if (decoded is List) {
       return decoded.map((item) {
         return Project.fromJson(Map<String, dynamic>.from(item as Map));
       }).toList();
     }
 
-    // Older format: a single project object.
     if (decoded is Map) {
       return [Project.fromJson(Map<String, dynamic>.from(decoded))];
     }
@@ -130,7 +312,6 @@ class ProjectRepository {
     );
   }
 
-  // Generate new UUIDs while preserving the nested relationships.
   List<Project> _convertIdsToUuids(List<Project> projects) {
     const uuid = Uuid();
 
@@ -240,16 +421,11 @@ class ProjectRepository {
           tasks: [
             ProjectTask(
               id: 'persistence-1',
-              title: 'Integrate local storage',
-              description: 'Store project information on the device.',
-            ),
-            ProjectTask(
-              id: 'persistence-2',
               title: 'Implement JSON serialization',
               description: 'Convert project data to and from JSON.',
             ),
             ProjectTask(
-              id: 'persistence-3',
+              id: 'persistence-2',
               title: 'Verify data restoration',
               description: 'Restore saved progress after restarting the app.',
             ),
