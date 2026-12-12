@@ -151,24 +151,33 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
           builder: (context, setDialogState) {
             return AlertDialog(
               title: const Text('Choose milestone'),
-              content: DropdownButtonFormField<String>(
-                initialValue: selectedMilestoneId,
-                decoration: const InputDecoration(
-                  labelText: 'Milestone',
-                  border: OutlineInputBorder(),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: selectedMilestoneId,
+                  decoration: const InputDecoration(
+                    labelText: 'Milestone',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.project.milestones.map((milestone) {
+                    return DropdownMenuItem<String>(
+                      value: milestone.id,
+                      child: Text(
+                        milestone.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    setDialogState(() {
+                      selectedMilestoneId = value;
+                    });
+                  },
                 ),
-                items: widget.project.milestones.map((milestone) {
-                  return DropdownMenuItem(
-                    value: milestone.id,
-                    child: Text(milestone.title),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setDialogState(() {
-                    selectedMilestoneId = value;
-                  });
-                },
               ),
+
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext),
