@@ -189,13 +189,17 @@ class ProjectRepository {
         title,
         description,
         position,
-        tasks (
-          id,
-          title,
-          description,
-          status,
-          position
-        )
+        
+tasks (
+  id,
+  title,
+  description,
+  status,
+  priority,
+  due_date,
+  position
+)
+
       )
     ''');
 
@@ -323,6 +327,8 @@ class ProjectRepository {
             title: task.title,
             description: task.description,
             status: task.status,
+            priority: task.priority,
+            dueDate: task.dueDate,
           );
         }).toList();
 

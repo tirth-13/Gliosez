@@ -666,21 +666,48 @@ class _MilestonesPage extends StatelessWidget {
   }
 }
 
-class _TasksPage extends StatelessWidget {
+
+class _TasksPage extends StatefulWidget {
   final Project project;
   final ProjectController controller;
 
-  const _TasksPage({required this.project, required this.controller});
+  const _TasksPage({
+    required this.project,
+    required this.controller,
+  });
 
-  Future<void> _createTask(BuildContext context, String milestoneId) async {
+  @override
+  State<_TasksPage> createState() => _TasksPageState();
+}
+
+class _TasksPageState extends State<_TasksPage> {
+  final TextEditingController _searchController = TextEditingController();
+
+  TaskStatus? _statusFilter;
+  TaskPriority? _priorityFilter;
+  String _sortBy = 'dueDate';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createTask(
+    BuildContext context,
+    String milestoneId,
+  ) async {
     final task = await showDialog<ProjectTask>(
       context: context,
       builder: (_) => const TaskEditorDialog(),
     );
 
-    if (task == null) return;
-
-    await controller.addTask(milestoneId: milestoneId, task: task);
+    if (task != null) {
+      await widget.controller.addTask(
+        milestoneId: milestoneId,
+        task: task,
+      );
+    }
   }
 
   Future<void> _editTask(
@@ -693,12 +720,12 @@ class _TasksPage extends StatelessWidget {
       builder: (_) => TaskEditorDialog(task: task),
     );
 
-    if (updatedTask == null) return;
-
-    await controller.updateTask(
-      milestoneId: milestoneId,
-      updatedTask: updatedTask,
-    );
+    if (updatedTask != null) {
+      await widget.controller.updateTask(
+        milestoneId: milestoneId,
+        updatedTask: updatedTask,
+      );
+    }
   }
 
   Future<void> _deleteTask(
@@ -725,113 +752,421 @@ class _TasksPage extends StatelessWidget {
     );
 
     if (confirmed == true) {
-      await controller.deleteTask(milestoneId: milestoneId, taskId: task.id);
+      await widget.controller.deleteTask(
+        milestoneId: milestoneId,
+        taskId: task.id,
+      );
     }
+  }
+
+  String _formatDate(DateTime date) {
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day/$month/${date.year}';
+  }
+
+  String _deadlineLabel(ProjectTask task) {
+    final dueDate = task.dueDate;
+    if (dueDate == null) return 'No due date';
+
+    final today = DateUtils.dateOnly(DateTime.now());
+    final deadline = DateUtils.dateOnly(dueDate);
+    final difference = deadline.difference(today).inDays;
+
+    if (task.status == TaskStatus.completed) {
+      return 'Due ${_formatDate(deadline)}';
+    }
+    if (difference < 0) {
+      return 'Overdue by ${difference.abs()} '
+          '${difference.abs() == 1 ? 'day' : 'days'}';
+    }
+    if (difference == 0) return 'Due today';
+    if (difference == 1) return 'Due tomorrow';
+
+    return 'Due ${_formatDate(deadline)}';
+  }
+
+  Color _deadlineColor(ProjectTask task) {
+    if (task.dueDate == null || task.status == TaskStatus.completed) {
+      return Colors.grey;
+    }
+
+    final today = DateUtils.dateOnly(DateTime.now());
+    final deadline = DateUtils.dateOnly(task.dueDate!);
+
+    if (deadline.isBefore(today)) return Colors.red;
+    if (deadline == today) return Colors.deepOrange;
+    return Colors.grey.shade700;
+  }
+
+  Color _priorityColor(TaskPriority priority) {
+    return switch (priority) {
+      TaskPriority.low => Colors.green,
+      TaskPriority.medium => Colors.orange,
+      TaskPriority.high => Colors.red,
+    };
+  }
+
+  List<({Milestone milestone, ProjectTask task})> _visibleTasks() {
+    final query = _searchController.text.trim().toLowerCase();
+
+    final tasks = <({Milestone milestone, ProjectTask task})>[];
+
+    for (final milestone in widget.project.milestones) {
+      for (final task in milestone.tasks) {
+        if (_statusFilter != null && task.status != _statusFilter) {
+          continue;
+        }
+
+        if (_priorityFilter != null && task.priority != _priorityFilter) {
+          continue;
+        }
+
+        if (query.isNotEmpty &&
+            !task.title.toLowerCase().contains(query) &&
+            !task.description.toLowerCase().contains(query) &&
+            !milestone.title.toLowerCase().contains(query)) {
+          continue;
+        }
+
+        tasks.add((milestone: milestone, task: task));
+      }
+    }
+
+    tasks.sort((a, b) {
+      switch (_sortBy) {
+        case 'priority':
+          final priorityOrder = {
+            TaskPriority.high: 0,
+            TaskPriority.medium: 1,
+            TaskPriority.low: 2,
+          };
+          return priorityOrder[a.task.priority]!
+              .compareTo(priorityOrder[b.task.priority]!);
+
+        case 'title':
+          return a.task.title.toLowerCase()
+              .compareTo(b.task.title.toLowerCase());
+
+        case 'status':
+          return a.task.status.index.compareTo(b.task.status.index);
+
+        case 'dueDate':
+        default:
+          if (a.task.dueDate == null && b.task.dueDate == null) return 0;
+          if (a.task.dueDate == null) return 1;
+          if (b.task.dueDate == null) return -1;
+          return a.task.dueDate!.compareTo(b.task.dueDate!);
+      }
+    });
+
+    return tasks;
   }
 
   @override
   Widget build(BuildContext context) {
+    final tasks = _visibleTasks();
+
+    final allTasks = widget.project.milestones
+        .expand((milestone) => milestone.tasks)
+        .toList();
+
+    final overdueCount = allTasks.where((task) {
+      if (task.status == TaskStatus.completed || task.dueDate == null) {
+        return false;
+      }
+
+      return DateUtils.dateOnly(task.dueDate!).isBefore(
+        DateUtils.dateOnly(DateTime.now()),
+      );
+    }).length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _PageHeading(
           title: 'All tasks',
-          subtitle: 'Create, edit and manage your development tasks.',
+          subtitle: 'Search, prioritize and track your project tasks.',
         ),
-        const SizedBox(height: 24),
-        ...project.milestones.map((milestone) {
-          final completed = milestone.tasks
-              .where((task) => task.status == TaskStatus.completed)
-              .length;
+        const SizedBox(height: 20),
+
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _TaskSummaryChip(
+              label: 'Total',
+              value: allTasks.length,
+            ),
+            _TaskSummaryChip(
+              label: 'Completed',
+              value: allTasks.where(
+                (task) => task.status == TaskStatus.completed,
+              ).length,
+            ),
+            _TaskSummaryChip(
+              label: 'Overdue',
+              value: overdueCount,
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 20),
+
+        TextField(
+          controller: _searchController,
+          decoration: InputDecoration(
+            hintText: 'Search tasks or milestones...',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: IconButton(
+              tooltip: 'Clear search',
+              onPressed: () {
+                _searchController.clear();
+                setState(() {});
+              },
+              icon: const Icon(Icons.clear),
+            ),
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+
+        const SizedBox(height: 12),
+
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            SizedBox(
+              width: 190,
+              child: DropdownButtonFormField<TaskStatus?>(
+                initialValue: _statusFilter,
+                decoration: const InputDecoration(
+                  labelText: 'Status',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<TaskStatus?>(
+                    value: null,
+                    child: Text('All statuses'),
+                  ),
+                  ...TaskStatus.values.map(
+                    (status) => DropdownMenuItem<TaskStatus?>(
+                      value: status,
+                      child: Text(switch (status) {
+                        TaskStatus.pending => 'Pending',
+                        TaskStatus.inProgress => 'In Progress',
+                        TaskStatus.completed => 'Completed',
+                      }),
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() => _statusFilter = value);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 190,
+              child: DropdownButtonFormField<TaskPriority?>(
+                initialValue: _priorityFilter,
+                decoration: const InputDecoration(
+                  labelText: 'Priority',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<TaskPriority?>(
+                    value: null,
+                    child: Text('All priorities'),
+                  ),
+                  ...TaskPriority.values.map(
+                    (priority) => DropdownMenuItem<TaskPriority?>(
+                      value: priority,
+                      child: Text(switch (priority) {
+                        TaskPriority.low => 'Low',
+                        TaskPriority.medium => 'Medium',
+                        TaskPriority.high => 'High',
+                      }),
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  setState(() => _priorityFilter = value);
+                },
+              ),
+            ),
+            SizedBox(
+              width: 190,
+              child: DropdownButtonFormField<String>(
+                initialValue: _sortBy,
+                decoration: const InputDecoration(
+                  labelText: 'Sort by',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'dueDate',
+                    child: Text('Due date'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'priority',
+                    child: Text('Priority'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'title',
+                    child: Text('Title'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'status',
+                    child: Text('Status'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _sortBy = value);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 20),
+
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '${tasks.length} matching tasks',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  _searchController.clear();
+                  _statusFilter = null;
+                  _priorityFilter = null;
+                  _sortBy = 'dueDate';
+                });
+              },
+              icon: const Icon(Icons.filter_alt_off),
+              label: const Text('Clear filters'),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 8),
+
+        if (tasks.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(28),
+              child: Center(
+                child: Text('No tasks match these filters.'),
+              ),
+            ),
+          ),
+
+        ...tasks.map((entry) {
+          final milestone = entry.milestone;
+          final task = entry.task;
 
           return Card(
-            margin: const EdgeInsets.only(bottom: 20),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              milestone.title,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$completed of ${milestone.tasks.length} tasks completed',
-                            ),
-                          ],
-                        ),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () => _createTask(context, milestone.id),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Add task'),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 28),
-                  if (milestone.tasks.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Text('No tasks yet. Add your first task.'),
-                    ),
-                  ...milestone.tasks.map((task) {
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Checkbox(
-                        value: task.status == TaskStatus.completed,
-                        onChanged: (value) {
-                          if (value == null) return;
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
+              leading: Checkbox(
+                value: task.status == TaskStatus.completed,
+                onChanged: (value) {
+                  if (value == null) return;
 
-                          controller.updateTask(
-                            milestoneId: milestone.id,
-                            updatedTask: task.copyWith(
-                              status: value
-                                  ? TaskStatus.completed
-                                  : TaskStatus.pending,
-                            ),
-                          );
-                        },
+                  widget.controller.updateTask(
+                    milestoneId: milestone.id,
+                    updatedTask: task.copyWith(
+                      status: value
+                          ? TaskStatus.completed
+                          : TaskStatus.pending,
+                    ),
+                  );
+                },
+              ),
+              title: Text(
+                task.title,
+                style: TextStyle(
+                  decoration: task.status == TaskStatus.completed
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Text('Milestone: ${milestone.title}'),
+                    Text(
+                      'Priority: ${task.priority.name.toUpperCase()}',
+                      style: TextStyle(
+                        color: _priorityColor(task.priority),
+                        fontWeight: FontWeight.w600,
                       ),
-                      title: Text(
-                        task.title,
-                        style: TextStyle(
-                          decoration: task.status == TaskStatus.completed
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
+                    ),
+                    Text(
+                      _deadlineLabel(task),
+                      style: TextStyle(
+                        color: _deadlineColor(task),
+                        fontWeight: FontWeight.w600,
                       ),
-                      subtitle: Text(
-                        '${task.description}\n${task.status.name}',
-                      ),
-                      isThreeLine: true,
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (action) {
-                          if (action == 'edit') {
-                            _editTask(context, milestone.id, task);
-                          } else if (action == 'delete') {
-                            _deleteTask(context, milestone.id, task);
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          PopupMenuItem(value: 'delete', child: Text('Delete')),
-                        ],
-                      ),
-                    );
-                  }),
+                    ),
+                    Text(task.status.name),
+                  ],
+                ),
+              ),
+              trailing: PopupMenuButton<String>(
+                onSelected: (action) {
+                  if (action == 'edit') {
+                    _editTask(context, milestone.id, task);
+                  } else if (action == 'delete') {
+                    _deleteTask(context, milestone.id, task);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Edit'),
+                  ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text('Delete'),
+                  ),
                 ],
               ),
             ),
           );
         }),
       ],
+    );
+  }
+}
+
+class _TaskSummaryChip extends StatelessWidget {
+  final String label;
+  final int value;
+
+  const _TaskSummaryChip({
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      avatar: const Icon(Icons.checklist, size: 18),
+      label: Text('$label: $value'),
     );
   }
 }
