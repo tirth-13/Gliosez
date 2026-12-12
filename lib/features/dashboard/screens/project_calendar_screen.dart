@@ -59,6 +59,103 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
     return '${months[date.month - 1]} ${date.year}';
   }
 
+  Widget _buildMilestoneSchedule() {
+    final milestones =
+        widget.project.milestones
+            .where((milestone) => milestone.isScheduled)
+            .toList()
+          ..sort((a, b) {
+            final aDate = a.startDate ?? a.targetDate!;
+            final bDate = b.startDate ?? b.targetDate!;
+            return aDate.compareTo(bDate);
+          });
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Milestone timeline',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            if (milestones.isEmpty)
+              const Text(
+                'No milestones scheduled yet. Add start or target dates '
+                'from the Milestones section.',
+              )
+            else
+              ...milestones.map((milestone) {
+                final schedule = [
+                  if (milestone.startDate != null)
+                    'Start ${_formatDate(milestone.startDate!)}',
+                  if (milestone.targetDate != null)
+                    'Target ${_formatDate(milestone.targetDate!)}',
+                ].join('  •  ');
+
+                final status = milestone.isOverdue
+                    ? 'Overdue'
+                    : milestone.progress >= 1
+                    ? 'Completed'
+                    : 'Scheduled';
+
+                final statusColor = milestone.isOverdue
+                    ? Colors.red
+                    : milestone.progress >= 1
+                    ? Colors.green
+                    : Colors.blue;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              milestone.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            status,
+                            style: TextStyle(
+                              color: statusColor,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        schedule,
+                        style: TextStyle(
+                          color: Colors.grey.shade700,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        value: milestone.progress,
+                        minHeight: 5,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<({Milestone milestone, ProjectTask task})> get _allTasks {
     return [
       for (final milestone in widget.project.milestones)
@@ -317,6 +414,7 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
           ],
         ),
 
+        _buildMilestoneSchedule(),
         const SizedBox(height: 24),
 
         Card(

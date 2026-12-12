@@ -672,9 +672,36 @@ class _MilestonesPage extends StatelessWidget {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 6),
                   Text(milestone.description),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 8,
+                    children: [
+                      if (milestone.startDate != null)
+                        _MilestoneScheduleLabel(
+                          icon: Icons.play_circle_outline,
+                          label:
+                              'Starts ${_formatMilestoneDate(milestone.startDate!)}',
+                        ),
+                      if (milestone.targetDate != null)
+                        _MilestoneScheduleLabel(
+                          icon: Icons.flag_outlined,
+                          label:
+                              'Target ${_formatMilestoneDate(milestone.targetDate!)}',
+                        ),
+                      if (milestone.isOverdue)
+                        const _MilestoneScheduleLabel(
+                          icon: Icons.warning_amber,
+                          label: 'Overdue',
+                          color: Colors.red,
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 20),
+
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -778,7 +805,7 @@ class _TasksPageState extends State<_TasksPage> {
       },
     );
 
-  if (milestoneId == null || !context.mounted) return;
+    if (milestoneId == null || !context.mounted) return;
 
     final task = await showDialog<ProjectTask>(
       context: context,
@@ -1406,6 +1433,45 @@ class _ErrorMessage extends StatelessWidget {
         message,
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       ),
+    );
+  }
+}
+
+String _formatMilestoneDate(DateTime date) {
+  final day = date.day.toString().padLeft(2, '0');
+  final month = date.month.toString().padLeft(2, '0');
+  return '$day/$month/${date.year}';
+}
+
+class _MilestoneScheduleLabel extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  const _MilestoneScheduleLabel({
+    required this.icon,
+    required this.label,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveColor = color ?? Colors.grey.shade700;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: effectiveColor),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: effectiveColor,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }

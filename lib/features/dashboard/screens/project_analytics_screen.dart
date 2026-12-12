@@ -31,6 +31,22 @@ class ProjectAnalyticsScreen extends StatelessWidget {
         .where((milestone) => milestone.tasks.isEmpty)
         .length;
 
+    final scheduledMilestones = project.milestones
+        .where((milestone) => milestone.isScheduled)
+        .length;
+
+    final overdueMilestones = project.milestones
+        .where((milestone) => milestone.isOverdue)
+        .length;
+
+    final upcomingMilestones = project.milestones.where((milestone) {
+      final targetDate = milestone.targetDate;
+      if (targetDate == null || milestone.progress >= 1) return false;
+
+      return !DateUtils.dateOnly(targetDate)
+          .isBefore(DateUtils.dateOnly(DateTime.now()));
+    }).length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -196,6 +212,22 @@ class ProjectAnalyticsScreen extends StatelessWidget {
                 _HealthRow(
                   label: 'Overall completion',
                   value: '${(project.progress * 100).round()}%',
+                ),
+
+                const Divider(height: 24),
+                _HealthRow(
+                  label: 'Scheduled milestones',
+                  value: '$scheduledMilestones / ${project.milestones.length}',
+                ),
+                const Divider(height: 24),
+                _HealthRow(
+                  label: 'Overdue milestones',
+                  value: '$overdueMilestones',
+                ),
+                const Divider(height: 24),
+                _HealthRow(
+                  label: 'Upcoming milestones',
+                  value: '$upcomingMilestones',
                 ),
               ],
             ),

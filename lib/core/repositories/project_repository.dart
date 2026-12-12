@@ -184,21 +184,24 @@ class ProjectRepository {
       name,
       description,
       position,
+      
       milestones (
         id,
         title,
         description,
+        start_date,
+        target_date,
         position,
         
-tasks (
-  id,
-  title,
-  description,
-  status,
-  priority,
-  due_date,
-  position
-)
+        tasks (
+          id,
+          title,
+          description,
+          status,
+          priority,
+          due_date,
+          position
+        )
 
       )
     ''');
@@ -337,6 +340,8 @@ tasks (
           title: milestone.title,
           description: milestone.description,
           tasks: newTasks,
+          startDate: milestone.startDate,
+          targetDate: milestone.targetDate,
         );
       }).toList();
 
