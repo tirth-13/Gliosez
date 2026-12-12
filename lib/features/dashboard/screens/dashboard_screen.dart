@@ -236,14 +236,14 @@ class _WorkspaceState extends State<_Workspace> {
                       label: 'Tasks',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.analytics_outlined),
-                      selectedIcon: Icon(Icons.analytics),
-                      label: 'Analytics',
-                    ),
-                    NavigationDestination(
                       icon: Icon(Icons.calendar_month_outlined),
                       selectedIcon: Icon(Icons.calendar_month),
                       label: 'Calendar',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.analytics_outlined),
+                      selectedIcon: Icon(Icons.analytics),
+                      label: 'Analytics',
                     ),
                   ],
                 ),
@@ -287,7 +287,6 @@ class _WorkspaceState extends State<_Workspace> {
               controller: widget.controller,
             ),
             4 => ProjectAnalyticsScreen(project: widget.project),
-            _ => const SizedBox.shrink(),
           },
         ),
       ),
@@ -427,14 +426,14 @@ class _DesktopSidebar extends StatelessWidget {
                   label: Text('Tasks'),
                 ),
                 NavigationRailDestination(
-                  icon: Icon(Icons.analytics_outlined),
-                  selectedIcon: Icon(Icons.analytics),
-                  label: Text('Analytics'),
-                ),
-                NavigationRailDestination(
                   icon: Icon(Icons.calendar_month_outlined),
                   selectedIcon: Icon(Icons.calendar_month),
                   label: Text('Calendar'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.analytics_outlined),
+                  selectedIcon: Icon(Icons.analytics),
+                  label: Text('Analytics'),
                 ),
               ],
             ),
