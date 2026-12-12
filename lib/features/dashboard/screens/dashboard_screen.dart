@@ -13,6 +13,7 @@ import '../widgets/project_editor_dialog.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'project_portfolio_screen.dart';
+import 'project_analytics_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -61,7 +62,7 @@ class _Workspace extends StatefulWidget {
 class _WorkspaceState extends State<_Workspace> {
   int _selectedIndex = 0;
 
-  static const _titles = ['Overview', 'Milestones', 'Tasks'];
+  static const _titles = ['Overview', 'Milestones', 'Tasks', 'Analytics'];
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +228,11 @@ class _WorkspaceState extends State<_Workspace> {
                       selectedIcon: Icon(Icons.checklist),
                       label: 'Tasks',
                     ),
+                    NavigationDestination(
+                      icon: Icon(Icons.analytics_outlined),
+                      selectedIcon: Icon(Icons.analytics),
+                      label: 'Analytics',
+                    ),
                   ],
                 ),
         );
@@ -264,6 +270,7 @@ class _WorkspaceState extends State<_Workspace> {
               project: widget.project,
               controller: widget.controller,
             ),
+            3 => ProjectAnalyticsScreen(project: widget.project),
             _ => const SizedBox.shrink(),
           },
         ),
@@ -402,6 +409,11 @@ class _DesktopSidebar extends StatelessWidget {
                   icon: Icon(Icons.checklist_outlined),
                   selectedIcon: Icon(Icons.checklist),
                   label: Text('Tasks'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.analytics_outlined),
+                  selectedIcon: Icon(Icons.analytics),
+                  label: Text('Analytics'),
                 ),
               ],
             ),
@@ -666,15 +678,11 @@ class _MilestonesPage extends StatelessWidget {
   }
 }
 
-
 class _TasksPage extends StatefulWidget {
   final Project project;
   final ProjectController controller;
 
-  const _TasksPage({
-    required this.project,
-    required this.controller,
-  });
+  const _TasksPage({required this.project, required this.controller});
 
   @override
   State<_TasksPage> createState() => _TasksPageState();
@@ -693,20 +701,14 @@ class _TasksPageState extends State<_TasksPage> {
     super.dispose();
   }
 
-  Future<void> _createTask(
-    BuildContext context,
-    String milestoneId,
-  ) async {
+  Future<void> _createTask(BuildContext context, String milestoneId) async {
     final task = await showDialog<ProjectTask>(
       context: context,
       builder: (_) => const TaskEditorDialog(),
     );
 
     if (task != null) {
-      await widget.controller.addTask(
-        milestoneId: milestoneId,
-        task: task,
-      );
+      await widget.controller.addTask(milestoneId: milestoneId, task: task);
     }
   }
 
@@ -841,12 +843,14 @@ class _TasksPageState extends State<_TasksPage> {
             TaskPriority.medium: 1,
             TaskPriority.low: 2,
           };
-          return priorityOrder[a.task.priority]!
-              .compareTo(priorityOrder[b.task.priority]!);
+          return priorityOrder[a.task.priority]!.compareTo(
+            priorityOrder[b.task.priority]!,
+          );
 
         case 'title':
-          return a.task.title.toLowerCase()
-              .compareTo(b.task.title.toLowerCase());
+          return a.task.title.toLowerCase().compareTo(
+            b.task.title.toLowerCase(),
+          );
 
         case 'status':
           return a.task.status.index.compareTo(b.task.status.index);
@@ -876,9 +880,8 @@ class _TasksPageState extends State<_TasksPage> {
         return false;
       }
 
-      return DateUtils.dateOnly(task.dueDate!).isBefore(
-        DateUtils.dateOnly(DateTime.now()),
-      );
+      return DateUtils.dateOnly(task.dueDate!)
+          .isBefore(DateUtils.dateOnly(DateTime.now()));
     }).length;
 
     return Column(
@@ -894,20 +897,14 @@ class _TasksPageState extends State<_TasksPage> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            _TaskSummaryChip(
-              label: 'Total',
-              value: allTasks.length,
-            ),
+            _TaskSummaryChip(label: 'Total', value: allTasks.length),
             _TaskSummaryChip(
               label: 'Completed',
-              value: allTasks.where(
-                (task) => task.status == TaskStatus.completed,
-              ).length,
+              value: allTasks
+                  .where((task) => task.status == TaskStatus.completed)
+                  .length,
             ),
-            _TaskSummaryChip(
-              label: 'Overdue',
-              value: overdueCount,
-            ),
+            _TaskSummaryChip(label: 'Overdue', value: overdueCount),
           ],
         ),
 
@@ -1004,22 +1001,10 @@ class _TasksPageState extends State<_TasksPage> {
                   border: OutlineInputBorder(),
                 ),
                 items: const [
-                  DropdownMenuItem(
-                    value: 'dueDate',
-                    child: Text('Due date'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'priority',
-                    child: Text('Priority'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'title',
-                    child: Text('Title'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'status',
-                    child: Text('Status'),
-                  ),
+                  DropdownMenuItem(value: 'dueDate', child: Text('Due date')),
+                  DropdownMenuItem(value: 'priority', child: Text('Priority')),
+                  DropdownMenuItem(value: 'title', child: Text('Title')),
+                  DropdownMenuItem(value: 'status', child: Text('Status')),
                 ],
                 onChanged: (value) {
                   if (value != null) {
@@ -1061,9 +1046,7 @@ class _TasksPageState extends State<_TasksPage> {
           const Card(
             child: Padding(
               padding: EdgeInsets.all(28),
-              child: Center(
-                child: Text('No tasks match these filters.'),
-              ),
+              child: Center(child: Text('No tasks match these filters.')),
             ),
           ),
 
@@ -1086,9 +1069,7 @@ class _TasksPageState extends State<_TasksPage> {
                   widget.controller.updateTask(
                     milestoneId: milestone.id,
                     updatedTask: task.copyWith(
-                      status: value
-                          ? TaskStatus.completed
-                          : TaskStatus.pending,
+                      status: value ? TaskStatus.completed : TaskStatus.pending,
                     ),
                   );
                 },
@@ -1135,14 +1116,8 @@ class _TasksPageState extends State<_TasksPage> {
                   }
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: Text('Edit'),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Delete'),
-                  ),
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
               ),
             ),
@@ -1157,10 +1132,7 @@ class _TaskSummaryChip extends StatelessWidget {
   final String label;
   final int value;
 
-  const _TaskSummaryChip({
-    required this.label,
-    required this.value,
-  });
+  const _TaskSummaryChip({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
