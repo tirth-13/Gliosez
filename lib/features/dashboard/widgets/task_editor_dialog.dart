@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
@@ -6,8 +5,9 @@ import '../../../core/models/project_task.dart';
 
 class TaskEditorDialog extends StatefulWidget {
   final ProjectTask? task;
+  final DateTime? initialDueDate;
 
-  const TaskEditorDialog({super.key, this.task});
+  const TaskEditorDialog({super.key, this.task, this.initialDueDate});
 
   @override
   State<TaskEditorDialog> createState() => _TaskEditorDialogState();
@@ -15,6 +15,7 @@ class TaskEditorDialog extends StatefulWidget {
 
 class _TaskEditorDialogState extends State<TaskEditorDialog> {
   final _formKey = GlobalKey<FormState>();
+
   late final TextEditingController _titleController;
   late final TextEditingController _descriptionController;
 
@@ -26,16 +27,15 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
   void initState() {
     super.initState();
 
-    _titleController = TextEditingController(
-      text: widget.task?.title ?? '',
-    );
+    _titleController = TextEditingController(text: widget.task?.title ?? '');
+
     _descriptionController = TextEditingController(
       text: widget.task?.description ?? '',
     );
 
     _status = widget.task?.status ?? TaskStatus.pending;
     _priority = widget.task?.priority ?? TaskPriority.medium;
-    _dueDate = widget.task?.dueDate;
+    _dueDate = widget.task?.dueDate ?? widget.initialDueDate;
   }
 
   @override
@@ -52,41 +52,43 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
   }
 
   Future<void> _selectDueDate() async {
-    final today = DateUtils.dateOnly(DateTime.now());
+    final now = DateUtils.dateOnly(DateTime.now());
 
     final selected = await showDatePicker(
       context: context,
-      initialDate: _dueDate ?? today,
+      initialDate: _dueDate ?? widget.initialDueDate ?? now,
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
 
     if (selected != null) {
-      setState(() => _dueDate = DateUtils.dateOnly(selected));
+      setState(() {
+        _dueDate = DateUtils.dateOnly(selected);
+      });
     }
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
 
-    Navigator.of(context).pop(
-      ProjectTask(
-        id: widget.task?.id ?? const Uuid().v4(),
-        title: _titleController.text.trim(),
-        description: _descriptionController.text.trim(),
-        status: _status,
-        priority: _priority,
-        dueDate: _dueDate,
-      ),
+    final task = ProjectTask(
+      id: widget.task?.id ?? const Uuid().v4(),
+      title: _titleController.text.trim(),
+      description: _descriptionController.text.trim(),
+      status: _status,
+      priority: _priority,
+      dueDate: _dueDate,
     );
+
+    Navigator.of(context).pop(task);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.task != null;
+    final editing = widget.task != null;
 
     return AlertDialog(
-      title: Text(isEditing ? 'Edit task' : 'Create task'),
+      title: Text(editing ? 'Edit task' : 'Create task'),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -97,6 +99,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
               children: [
                 TextFormField(
                   controller: _titleController,
+                  autofocus: true,
                   decoration: const InputDecoration(
                     labelText: 'Task title',
                     border: OutlineInputBorder(),
@@ -109,6 +112,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   },
                 ),
                 const SizedBox(height: 16),
+
                 TextFormField(
                   controller: _descriptionController,
                   maxLines: 3,
@@ -118,6 +122,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
                 DropdownButtonFormField<TaskStatus>(
                   initialValue: _status,
                   decoration: const InputDecoration(
@@ -129,7 +134,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                       value: status,
                       child: Text(switch (status) {
                         TaskStatus.pending => 'Pending',
-                        TaskStatus.inProgress => 'In Progress',
+                        TaskStatus.inProgress => 'In progress',
                         TaskStatus.completed => 'Completed',
                       }),
                     );
@@ -141,6 +146,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   },
                 ),
                 const SizedBox(height: 16),
+
                 DropdownButtonFormField<TaskPriority>(
                   initialValue: _priority,
                   decoration: const InputDecoration(
@@ -150,11 +156,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   items: TaskPriority.values.map((priority) {
                     return DropdownMenuItem(
                       value: priority,
-                      child: Text(switch (priority) {
-                        TaskPriority.low => 'Low',
-                        TaskPriority.medium => 'Medium',
-                        TaskPriority.high => 'High',
-                      }),
+                      child: Text(priority.name.toUpperCase()),
                     );
                   }).toList(),
                   onChanged: (value) {
@@ -164,28 +166,36 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
                   },
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _selectDueDate,
-                        icon: const Icon(Icons.calendar_today_outlined),
-                        label: Text(
+
+                InputDecorator(
+                  decoration: const InputDecoration(
+                    labelText: 'Due date',
+                    border: OutlineInputBorder(),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
                           _dueDate == null
-                              ? 'Set due date'
+                              ? 'No due date'
                               : _formatDate(_dueDate!),
                         ),
                       ),
-                    ),
-                    if (_dueDate != null) ...[
-                      const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: 'Clear due date',
-                        onPressed: () => setState(() => _dueDate = null),
-                        icon: const Icon(Icons.close),
+                      TextButton.icon(
+                        onPressed: _selectDueDate,
+                        icon: const Icon(Icons.calendar_month),
+                        label: const Text('Choose'),
                       ),
+                      if (_dueDate != null)
+                        IconButton(
+                          tooltip: 'Clear due date',
+                          onPressed: () {
+                            setState(() => _dueDate = null);
+                          },
+                          icon: const Icon(Icons.clear),
+                        ),
                     ],
-                  ],
+                  ),
                 ),
               ],
             ),
@@ -199,7 +209,7 @@ class _TaskEditorDialogState extends State<TaskEditorDialog> {
         ),
         FilledButton(
           onPressed: _save,
-          child: Text(isEditing ? 'Save changes' : 'Create task'),
+          child: Text(editing ? 'Save changes' : 'Create task'),
         ),
       ],
     );

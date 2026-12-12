@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'project_portfolio_screen.dart';
 import 'project_analytics_screen.dart';
+import 'project_calendar_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -62,7 +63,13 @@ class _Workspace extends StatefulWidget {
 class _WorkspaceState extends State<_Workspace> {
   int _selectedIndex = 0;
 
-  static const _titles = ['Overview', 'Milestones', 'Tasks', 'Analytics'];
+  static const _titles = [
+    'Overview',
+    'Milestones',
+    'Tasks',
+    'Calendar',
+    'Analytics',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -233,6 +240,11 @@ class _WorkspaceState extends State<_Workspace> {
                       selectedIcon: Icon(Icons.analytics),
                       label: 'Analytics',
                     ),
+                    NavigationDestination(
+                      icon: Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(Icons.calendar_month),
+                      label: 'Calendar',
+                    ),
                   ],
                 ),
         );
@@ -270,7 +282,11 @@ class _WorkspaceState extends State<_Workspace> {
               project: widget.project,
               controller: widget.controller,
             ),
-            3 => ProjectAnalyticsScreen(project: widget.project),
+            3 => ProjectCalendarScreen(
+              project: widget.project,
+              controller: widget.controller,
+            ),
+            4 => ProjectAnalyticsScreen(project: widget.project),
             _ => const SizedBox.shrink(),
           },
         ),
@@ -414,6 +430,11 @@ class _DesktopSidebar extends StatelessWidget {
                   icon: Icon(Icons.analytics_outlined),
                   selectedIcon: Icon(Icons.analytics),
                   label: Text('Analytics'),
+                ),
+                NavigationRailDestination(
+                  icon: Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(Icons.calendar_month),
+                  label: Text('Calendar'),
                 ),
               ],
             ),
