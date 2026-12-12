@@ -151,24 +151,33 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
           builder: (context, setDialogState) {
             return AlertDialog(
               title: const Text('Choose milestone'),
-              content: DropdownButtonFormField<String>(
-                initialValue: selectedMilestoneId,
-                decoration: const InputDecoration(
-                  labelText: 'Milestone',
-                  border: OutlineInputBorder(),
+              content: SizedBox(
+                width: double.maxFinite,
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: selectedMilestoneId,
+                  decoration: const InputDecoration(
+                    labelText: 'Milestone',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.project.milestones.map((milestone) {
+                    return DropdownMenuItem<String>(
+                      value: milestone.id,
+                      child: Text(
+                        milestone.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (value) {
+                    setDialogState(() {
+                      selectedMilestoneId = value;
+                    });
+                  },
                 ),
-                items: widget.project.milestones.map((milestone) {
-                  return DropdownMenuItem(
-                    value: milestone.id,
-                    child: Text(milestone.title),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setDialogState(() {
-                    selectedMilestoneId = value;
-                  });
-                },
               ),
+
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext),
@@ -583,25 +592,36 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
       runSpacing: 12,
       children: [
         SizedBox(
-          width: 180,
-          child: DropdownButtonFormField<TaskStatus?>(
-            initialValue: _statusFilter,
+          width: 220,
+          child: DropdownButtonFormField<String?>(
+            isExpanded: true,
+            initialValue: _milestoneFilter,
             decoration: const InputDecoration(
-              labelText: 'Status',
+              labelText: 'Milestone',
               border: OutlineInputBorder(),
             ),
             items: [
-              const DropdownMenuItem(value: null, child: Text('All statuses')),
-              ...TaskStatus.values.map(
-                (status) =>
-                    DropdownMenuItem(value: status, child: Text(status.name)),
+              const DropdownMenuItem<String?>(
+                value: null,
+                child: Text('All milestones'),
+              ),
+              ...widget.project.milestones.map(
+                (milestone) => DropdownMenuItem<String?>(
+                  value: milestone.id,
+                  child: Text(
+                    milestone.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ],
             onChanged: (value) {
-              setState(() => _statusFilter = value);
+              setState(() => _milestoneFilter = value);
             },
           ),
         ),
+
         SizedBox(
           width: 180,
           child: DropdownButtonFormField<TaskPriority?>(

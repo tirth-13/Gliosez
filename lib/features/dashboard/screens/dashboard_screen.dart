@@ -778,7 +778,7 @@ class _TasksPageState extends State<_TasksPage> {
       },
     );
 
-    if (milestoneId == null || !mounted) return;
+  if (milestoneId == null || !context.mounted) return;
 
     final task = await showDialog<ProjectTask>(
       context: context,
