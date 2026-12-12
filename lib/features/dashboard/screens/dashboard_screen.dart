@@ -701,15 +701,71 @@ class _TasksPageState extends State<_TasksPage> {
     super.dispose();
   }
 
-  Future<void> _createTask(BuildContext context, String milestoneId) async {
+  Future<void> _createTask(BuildContext context) async {
+    if (widget.project.milestones.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create a milestone before adding tasks.'),
+        ),
+      );
+      return;
+    }
+
+    String? selectedMilestoneId = widget.project.milestones.first.id;
+
+    final milestoneId = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Choose milestone'),
+              content: DropdownButtonFormField<String>(
+                initialValue: selectedMilestoneId,
+                decoration: const InputDecoration(
+                  labelText: 'Milestone',
+                  border: OutlineInputBorder(),
+                ),
+                items: widget.project.milestones.map((milestone) {
+                  return DropdownMenuItem<String>(
+                    value: milestone.id,
+                    child: Text(milestone.title),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  setDialogState(() {
+                    selectedMilestoneId = value;
+                  });
+                },
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: selectedMilestoneId == null
+                      ? null
+                      : () => Navigator.pop(dialogContext, selectedMilestoneId),
+                  child: const Text('Continue'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (milestoneId == null || !mounted) return;
+
     final task = await showDialog<ProjectTask>(
       context: context,
       builder: (_) => const TaskEditorDialog(),
     );
 
-    if (task != null) {
-      await widget.controller.addTask(milestoneId: milestoneId, task: task);
-    }
+    if (task == null || !mounted) return;
+
+    await widget.controller.addTask(milestoneId: milestoneId, task: task);
   }
 
   Future<void> _editTask(
@@ -887,10 +943,22 @@ class _TasksPageState extends State<_TasksPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _PageHeading(
-          title: 'All tasks',
-          subtitle: 'Search, prioritize and track your project tasks.',
+        Row(
+          children: [
+            const Expanded(
+              child: _PageHeading(
+                title: 'All tasks',
+                subtitle: 'Search, prioritize and track your project tasks.',
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: () => _createTask(context),
+              icon: const Icon(Icons.add),
+              label: const Text('New task'),
+            ),
+          ],
         ),
+
         const SizedBox(height: 20),
 
         Wrap(
