@@ -287,6 +287,8 @@ class _WorkspaceState extends State<_Workspace> {
               controller: widget.controller,
             ),
             4 => ProjectAnalyticsScreen(project: widget.project),
+            // TODO: Handle this case.
+            int() => throw UnimplementedError(),
           },
         ),
       ),
