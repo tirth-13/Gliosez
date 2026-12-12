@@ -592,36 +592,25 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
       runSpacing: 12,
       children: [
         SizedBox(
-          width: 220,
-          child: DropdownButtonFormField<String?>(
-            isExpanded: true,
-            initialValue: _milestoneFilter,
+          width: 180,
+          child: DropdownButtonFormField<TaskStatus?>(
+            initialValue: _statusFilter,
             decoration: const InputDecoration(
-              labelText: 'Milestone',
+              labelText: 'Status',
               border: OutlineInputBorder(),
             ),
             items: [
-              const DropdownMenuItem<String?>(
-                value: null,
-                child: Text('All milestones'),
-              ),
-              ...widget.project.milestones.map(
-                (milestone) => DropdownMenuItem<String?>(
-                  value: milestone.id,
-                  child: Text(
-                    milestone.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              const DropdownMenuItem(value: null, child: Text('All statuses')),
+              ...TaskStatus.values.map(
+                (status) =>
+                    DropdownMenuItem(value: status, child: Text(status.name)),
               ),
             ],
             onChanged: (value) {
-              setState(() => _milestoneFilter = value);
+              setState(() => _statusFilter = value);
             },
           ),
         ),
-
         SizedBox(
           width: 180,
           child: DropdownButtonFormField<TaskPriority?>(
@@ -647,23 +636,45 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
             },
           ),
         ),
+
         SizedBox(
           width: 220,
           child: DropdownButtonFormField<String?>(
+            isExpanded: true,
             initialValue: _milestoneFilter,
             decoration: const InputDecoration(
               labelText: 'Milestone',
               border: OutlineInputBorder(),
             ),
+            selectedItemBuilder: (context) {
+              return [
+                const Text(
+                  'All milestones',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                ...widget.project.milestones.map(
+                  (milestone) => Text(
+                    milestone.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ];
+            },
             items: [
-              const DropdownMenuItem(
+              const DropdownMenuItem<String?>(
                 value: null,
                 child: Text('All milestones'),
               ),
               ...widget.project.milestones.map(
-                (milestone) => DropdownMenuItem(
+                (milestone) => DropdownMenuItem<String?>(
                   value: milestone.id,
-                  child: Text(milestone.title),
+                  child: Text(
+                    milestone.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],
@@ -672,6 +683,7 @@ class _ProjectCalendarScreenState extends State<ProjectCalendarScreen> {
             },
           ),
         ),
+
         TextButton.icon(
           onPressed: () {
             setState(() {
