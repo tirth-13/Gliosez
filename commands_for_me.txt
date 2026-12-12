@@ -1,3 +1,7 @@
 for starting server ->
 flutter run -d web-server --web-hostname 127.0.0.1 --web-port 8080 --dart-define-from-file=supabase.json
 
+  chat
+
+ok next step with same bigger steps and larger part of project together instead of smaller step
+  
